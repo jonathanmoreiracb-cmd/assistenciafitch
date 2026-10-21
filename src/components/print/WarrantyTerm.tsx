@@ -65,7 +65,7 @@ export const WarrantyTerm: React.FC<WarrantyTermProps> = ({ os }) => {
             VENDEDOR: {os.vendedor_nome || 'Loja / Atendente'}
           </p>
           <span className="text-[10px] font-black text-[#0071e3] bg-blue-50 px-2.5 py-0.5 rounded-md border border-blue-300 mt-1 uppercase print:text-[9px] print:mt-0.5">
-            Serviço: {os.tipo_cobertura === 'Garantia da Loja' ? 'Garantia de Seminovo (180 dias)' : os.tipo_cobertura === 'Garantia Android' ? 'Garantia Android Novo (90 dias)' : os.tipo_cobertura === 'Revisão / Upgrade' ? 'Revisão / Trade-in (Estoque Loja)' : 'Assistência Particular'}
+            Serviço: {os.tipo_cobertura === 'Garantia da Loja' ? 'Garantia de Seminovo (90 dias / 3 meses)' : os.tipo_cobertura === 'Garantia Android' ? 'Garantia Android Novo (90 dias / 3 meses)' : os.tipo_cobertura === 'Revisão / Upgrade' ? 'Revisão / Trade-in (Estoque Loja)' : 'Assistência Particular (Garantia 90 dias / 3 meses)'}
           </span>
         </div>
       </div>
@@ -191,7 +191,7 @@ export const WarrantyTerm: React.FC<WarrantyTermProps> = ({ os }) => {
             Resumo Financeiro & Condições
           </p>
           <p className="text-xs text-slate-900 font-bold print:text-[10px]">
-            Vendedor: {os.vendedor_nome || 'Fitch Tecnologia'} | Garantia da Loja: {os.garantia_dias} dias
+            Vendedor: {os.vendedor_nome || 'Fitch Tecnologia'} | Garantia: {os.garantia_dias || 90} dias (3 meses)
             {os.numero_venda_syscor && (
               <span className="ml-1 text-slate-950 font-black">
                 | Venda Syscor: #{os.numero_venda_syscor} ({os.forma_pagamento || 'Pix'})
@@ -213,16 +213,16 @@ export const WarrantyTerm: React.FC<WarrantyTermProps> = ({ os }) => {
           TERMOS DE GARANTIA E RESPONSABILIDADE DA FITCH TECNOLOGIA:
         </p>
         <p>
-          1. A garantia concedida é de <strong>{os.garantia_dias} dias</strong> a contar da data de retirada do aparelho, cobrindo exclusivamente as peças e serviços discriminados nesta Ordem de Serviço.
+          1. A garantia concedida para serviços de assistência técnica e produtos seminovos comercializados é de <strong>{os.garantia_dias || 90} dias (3 meses)</strong> a contar da data de retirada/entrega do aparelho, cobrindo exclusivamente as peças e serviços discriminados nesta Ordem de Serviço ou defeitos cobertos de fabricação/funcionamento.
         </p>
         <p>
-          2. A garantia será anulada em caso de: quedas, contato com líquidos, violação do selo de garantia da Fitch Tecnologia, tentativas de reparo por terceiros ou mau uso do dispositivo.
+          2. A garantia de 90 dias (3 meses) será automaticamente anulada em caso de: quedas, choques mecânicos, contato com líquidos/oxidação, violação ou rompimento do selo de garantia da Fitch Tecnologia, intervenção ou tentativas de reparo efetuadas por terceiros não autorizados, ou mau uso evidente do dispositivo.
         </p>
         <p>
-          3. Aparelhos não retirados em até 90 dias após a notificação de conclusão serão submetidos às diretrizes da legislação vigente para custeio das despesas de armazenamento.
+          3. Aparelhos não retirados em até 90 dias após a notificação de conclusão serão submetidos às diretrizes da legislação vigente para custeio das despesas de guarda e armazenamento.
         </p>
         <p>
-          4. O cliente declara ter ciência das condições estéticas e de funcionamento registradas no checklist no ato de entrada do dispositivo.
+          4. O cliente declara ter ciência e concordar integralmente com as condições estéticas, de funcionamento registradas no checklist de entrada e com o prazo legal de 90 dias (3 meses) de garantia.
         </p>
       </div>
 

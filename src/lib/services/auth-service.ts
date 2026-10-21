@@ -102,6 +102,16 @@ export const JULIANA_DEFAULT: Usuario = {
   percentual_comissao: 5.0,
 };
 
+export const MARIA_EDUARDA_DEFAULT: Usuario = {
+  id: 'eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee',
+  nome: 'Maria Eduarda',
+  email: 'mariaeduarda@fitch.com',
+  senha: 'FITCH123',
+  cargo: 'vendedor',
+  meta_mensal_os: 10,
+  percentual_comissao: 5.0,
+};
+
 export const HENRIKE_DEFAULT: Usuario = {
   id: 'cccccccc-cccc-cccc-cccc-cccccccccccc',
   nome: 'Henrike',
@@ -122,6 +132,7 @@ export const INITIAL_USUARIOS: Usuario[] = [
   VANESSA_DEFAULT,
   LARISSA_DEFAULT,
   JULIANA_DEFAULT,
+  MARIA_EDUARDA_DEFAULT,
   HENRIKE_DEFAULT,
 ];
 
@@ -150,6 +161,7 @@ function syncEssentialUsers() {
     VANESSA_DEFAULT,
     LARISSA_DEFAULT,
     JULIANA_DEFAULT,
+    MARIA_EDUARDA_DEFAULT,
     HENRIKE_DEFAULT,
   ];
 
@@ -179,6 +191,7 @@ if (typeof window !== 'undefined') {
       usuariosStore = JSON.parse(savedList);
     }
     syncEssentialUsers();
+    persistState();
 
     const savedUser = localStorage.getItem('fitch_active_user');
     if (savedUser) currentUser = JSON.parse(savedUser);
@@ -238,6 +251,38 @@ export const AuthService = {
           });
           syncEssentialUsers();
           persistState();
+
+          // Sincroniza colaboradores essenciais ausentes no Supabase
+          const essentialList = [
+            GERENTE_DEFAULT,
+            JAKSON_DEFAULT,
+            EROS_DEFAULT,
+            ANA_VITORIA_DEFAULT,
+            ROSE_DEFAULT,
+            EMELY_DEFAULT,
+            VANESSA_DEFAULT,
+            LARISSA_DEFAULT,
+            JULIANA_DEFAULT,
+            MARIA_EDUARDA_DEFAULT,
+            HENRIKE_DEFAULT,
+          ];
+          const missingInDb = essentialList.filter(
+            (def) => !data.some((d: any) => d.id === def.id || (d.email || '').toLowerCase() === def.email.toLowerCase())
+          );
+          if (missingInDb.length > 0) {
+            await supabase.from('usuarios').upsert(
+              missingInDb.map((u) => ({
+                id: u.id,
+                nome: u.nome,
+                email: u.email,
+                senha: u.senha || 'FITCH123',
+                cargo: u.cargo,
+                meta_mensal_os: u.meta_mensal_os || 10,
+                percentual_comissao: u.percentual_comissao || 5.0,
+              })),
+              { onConflict: 'email' }
+            );
+          }
         }
       } catch (e) {
         console.error('Error loading usuarios from Supabase:', e);

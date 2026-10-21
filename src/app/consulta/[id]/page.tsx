@@ -225,10 +225,10 @@ export default function ConsultaPublicaPage() {
               </span>
               <p className="font-extrabold text-[#0071e3] text-sm mt-0.5 flex items-center gap-1">
                 <ShieldCheck className="w-4 h-4" />
-                {os.garantia_dias} Dias
+                {os.garantia_dias || 90} Dias (3 Meses)
               </p>
               <p className="text-[10px] text-slate-500">
-                Cobertura: {os.tipo_cobertura}
+                Cobertura: {os.tipo_cobertura} • 90 dias (3 meses)
               </p>
             </div>
           </div>
@@ -299,6 +299,17 @@ export default function ConsultaPublicaPage() {
             </div>
           </div>
         )}
+
+        {/* POLÍTICA DE GARANTIA FITCH */}
+        <div className="apple-card p-5 space-y-2 border-l-4 border-l-[#0071e3]">
+          <div className="flex items-center gap-2 text-slate-900 font-bold text-xs">
+            <ShieldCheck className="w-4 h-4 text-[#0071e3]" />
+            <span>Garantia de 90 Dias (3 Meses) - Fitch Tecnologia</span>
+          </div>
+          <p className="text-[11px] text-slate-600 leading-relaxed">
+            Todos os nossos serviços de assistência técnica e produtos seminovos vendidos contam com garantia de <strong>90 dias (3 meses)</strong> a partir da data de entrega, cobrindo peças substituídas e mão de obra técnica contra defeitos de funcionamento.
+          </p>
+        </div>
 
         {/* SHOP CONTACT & WHATSAPP BUTTON */}
         <div className="apple-card p-6 space-y-4 text-center">

@@ -102,17 +102,17 @@ export const ThermalLabel: React.FC<ThermalLabelProps> = ({ os }) => {
       </div>
 
       {/* Footer Info */}
-      <div className="flex items-center justify-between border-t-2 border-black pt-1 mt-0.5 text-[8.5px] font-bold leading-none text-black shrink-0">
-        <span>Vend: {os.vendedor_nome || 'Loja'}</span>
-        <span>Entrada: {formattedDate}</span>
-        <span className="font-black bg-white text-black border border-black px-1.5 py-0.5 rounded-xs uppercase">
+      <div className="flex items-center justify-between border-t-2 border-black pt-1 mt-0.5 text-[8.5px] font-bold leading-none text-black shrink-0 gap-1">
+        <span className="truncate">Vend: {os.vendedor_nome || 'Loja'}</span>
+        <span className="shrink-0">Entrada: {formattedDate}</span>
+        <span className="font-black bg-white text-black border border-black px-1.5 py-0.5 rounded-xs uppercase shrink-0 text-[8px]">
           {os.tipo_cobertura === 'Garantia da Loja'
-            ? 'GARANTIA SEMINOVO'
+            ? 'GAR. SEMINOVO 90D (3 MESES)'
             : os.tipo_cobertura === 'Garantia Android'
-            ? 'GARANTIA ANDROID'
+            ? 'GAR. ANDROID 90D (3 MESES)'
             : os.tipo_cobertura === 'Revisão / Upgrade'
             ? 'REVISÃO TRADE-IN'
-            : 'PARTICULAR'}
+            : 'PARTICULAR (GAR. 90D)'}
         </span>
       </div>
     </div>

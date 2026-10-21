@@ -55,7 +55,7 @@ export const UserRoleBar: React.FC = () => {
                 }`}
               >
                 {renderRoleIcon(u.cargo)}
-                <span>{u.nome.split(' ')[0]}</span>
+                <span>{u.nome === 'Maria Eduarda' || u.nome === 'Ana Vitoria' ? u.nome : u.nome.split(' ')[0]}</span>
               </button>
             );
           })}

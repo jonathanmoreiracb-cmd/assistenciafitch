@@ -482,7 +482,7 @@ export const OSService = {
     const valorPecas = Number(os.valor_pecas) || 0;
     const payload: any = {
       tipo_cobertura: novoTipo,
-      garantia_dias: novoTipo === 'Garantia da Loja' ? 180 : 90,
+      garantia_dias: 90,
       valor_servico: valorServico,
       valor_desconto: valorDesconto,
       valor_total: Math.max(0, valorServico + valorPecas - valorDesconto),

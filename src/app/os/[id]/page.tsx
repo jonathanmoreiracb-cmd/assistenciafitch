@@ -633,9 +633,9 @@ export default function OSDetalhesPage() {
                     }}
                     className="bg-transparent font-bold text-xs focus:outline-none cursor-pointer disabled:opacity-50"
                   >
-                    <option value="Particular">🛠️ Assistência Particular</option>
-                    <option value="Garantia da Loja">🛡️ Garantia de Seminovo (180 Dias)</option>
-                    <option value="Garantia Android">📱 Garantia Android Novo (90 Dias)</option>
+                    <option value="Particular">🛠️ Assistência Particular (Gar. 90 dias / 3 meses)</option>
+                    <option value="Garantia da Loja">🛡️ Garantia de Seminovo (90 dias / 3 meses)</option>
+                    <option value="Garantia Android">📱 Garantia Android Novo (90 dias / 3 meses)</option>
                     <option value="Revisão / Upgrade">🔄 Revisão / Trade-in</option>
                   </select>
                   <span className="text-[10px] opacity-70">✏️</span>
@@ -644,17 +644,17 @@ export default function OSDetalhesPage() {
                 <>
                   {os.tipo_cobertura === 'Particular' && (
                     <span className="text-xs font-bold bg-blue-50 text-[#0071e3] border border-blue-200 px-3 py-1 rounded-full">
-                      🛠️ Assistência Particular
+                      🛠️ Assistência Particular (Gar. 90 dias / 3 meses)
                     </span>
                   )}
                   {os.tipo_cobertura === 'Garantia da Loja' && (
                     <span className="text-xs font-bold bg-amber-50 text-amber-800 border border-amber-300 px-3 py-1 rounded-full">
-                      🛡️ Garantia de Seminovo (180 Dias)
+                      🛡️ Garantia de Seminovo (90 dias / 3 meses)
                     </span>
                   )}
                   {os.tipo_cobertura === 'Garantia Android' && (
                     <span className="text-xs font-bold bg-emerald-50 text-emerald-800 border border-emerald-300 px-3 py-1 rounded-full">
-                      📱 Garantia Android Novo (90 Dias)
+                      📱 Garantia Android Novo (90 dias / 3 meses)
                     </span>
                   )}
                   {os.tipo_cobertura === 'Revisão / Upgrade' && (

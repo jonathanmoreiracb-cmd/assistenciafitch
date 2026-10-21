@@ -679,7 +679,7 @@ export default function RelatoriosPage() {
           <div>
             <h3 className="text-base font-bold text-[#1d1d1f] flex items-center gap-2">
               <Package className="w-5 h-5 text-indigo-600" />
-              Histórico de O.S. Pagas, Peças & Garantias (90 dias)
+              Histórico de O.S. Pagas, Peças & Garantias (90 dias / 3 meses)
             </h3>
             <p className="text-xs text-slate-500 mt-0.5">
               Consolidado de cada O.S. e peça com vendedor responsável, custo loja, preço de venda e lucro líquido.
@@ -821,7 +821,7 @@ export default function RelatoriosPage() {
                 }`}
               >
                 <ShieldCheck className="w-3 h-3" />
-                90d Ativo
+                90d (3 meses) Ativo
               </button>
               <button
                 onClick={() => setFiltroGarantia('expirada')}
@@ -850,7 +850,7 @@ export default function RelatoriosPage() {
                 <th className="py-2.5 px-3 text-right">Custo Loja</th>
                 <th className="py-2.5 px-3 text-right">Preço Venda</th>
                 <th className="py-2.5 px-3 text-right">Lucro Líquido</th>
-                <th className="py-2.5 px-3 text-center">Garantia (90d)</th>
+                <th className="py-2.5 px-3 text-center">Garantia (90d / 3 meses)</th>
                 <th className="py-2.5 px-3 text-right">Ação</th>
               </tr>
             </thead>
@@ -997,7 +997,7 @@ export default function RelatoriosPage() {
                         {p.emGarantia ? (
                           <span className="inline-flex items-center gap-1 bg-emerald-50 border border-emerald-300 text-emerald-800 text-[10px] font-bold px-2.5 py-0.5 rounded-full">
                             <ShieldCheck className="w-3 h-3 text-emerald-600" />
-                            Garantia ({p.diasRestantes}d)
+                            Gar. 90d ({p.diasRestantes}d rest.)
                           </span>
                         ) : (
                           <span className="inline-flex items-center gap-1 bg-slate-100 border border-slate-200 text-slate-500 text-[10px] font-medium px-2.5 py-0.5 rounded-full">

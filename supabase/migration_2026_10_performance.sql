@@ -37,5 +37,10 @@ DROP POLICY IF EXISTS "os-fotos update" ON storage.objects;
 CREATE POLICY "os-fotos update" ON storage.objects
   FOR UPDATE USING (bucket_id = 'os-fotos');
 
+-- 4) Cadastro de Vendedora Maria Eduarda (caso ainda não conste)
+INSERT INTO public.usuarios (id, nome, email, senha, cargo, meta_mensal_os, percentual_comissao)
+VALUES ('eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee', 'Maria Eduarda', 'mariaeduarda@fitch.com', 'FITCH123', 'vendedor', 20, 5.00)
+ON CONFLICT (email) DO NOTHING;
+
 -- Recarrega o cache de schema da API
 NOTIFY pgrst, 'reload schema';

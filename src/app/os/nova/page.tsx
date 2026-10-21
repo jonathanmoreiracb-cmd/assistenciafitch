@@ -199,7 +199,7 @@ export default function NovaOSPage() {
         valor_pecas: 0,
         valor_desconto: tipoCobertura === 'Particular' ? Number(valorDesconto) || 0 : 0,
         desconto_avaliacao_tradein: Number(descontoTradein) || 0,
-        garantia_dias: tipoCobertura === 'Garantia da Loja' ? 180 : 90,
+        garantia_dias: 90,
       });
 
       toast.success(`Ordem de Serviço #${novaOS.numero_os} criada por ${vendedorSelecionado.nome}!`);
@@ -652,11 +652,11 @@ export default function NovaOSPage() {
                     🛠️ Assistência Particular
                   </span>
                   <span className="text-[9px] font-extrabold uppercase px-2 py-0.5 rounded-full bg-[#0071e3]/10 text-[#0071e3]">
-                    Pago
+                    Pago • Gar. 90d
                   </span>
                 </div>
                 <p className="text-[10px] text-slate-500 leading-normal">
-                  Cliente não comprou na loja / fora da garantia. Cliente paga pelo serviço. Gera comissão.
+                  Cliente particular. Serviço pago com garantia legal de 90 dias (3 meses) em peças e serviços. Gera comissão.
                 </p>
               </button>
 
@@ -675,14 +675,14 @@ export default function NovaOSPage() {
               >
                 <div className="flex items-center justify-between">
                   <span className="font-bold text-xs text-amber-700">
-                    🛡️ Garantia Seminovo (180d)
+                    🛡️ Garantia Seminovo (90 dias / 3 meses)
                   </span>
                   <span className="text-[9px] font-extrabold uppercase px-2 py-0.5 rounded-full bg-amber-100 text-amber-800">
                     R$ 0,00
                   </span>
                 </div>
                 <p className="text-[10px] text-slate-500 leading-normal">
-                  Garantia de 180 dias de cliente que comprou seminovo na loja. Pós-venda (R$ 0,00 pro cliente).
+                  Garantia de 90 dias (3 meses) de cliente que comprou seminovo na loja. Pós-venda (R$ 0,00 pro cliente).
                 </p>
               </button>
 
@@ -701,14 +701,14 @@ export default function NovaOSPage() {
               >
                 <div className="flex items-center justify-between">
                   <span className="font-bold text-xs text-emerald-700">
-                    📱 Garantia Android (90d)
+                    📱 Garantia Android (90 dias / 3 meses)
                   </span>
                   <span className="text-[9px] font-extrabold uppercase px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800">
                     R$ 0,00
                   </span>
                 </div>
                 <p className="text-[10px] text-slate-500 leading-normal">
-                  Garantia de 90 dias para Androids novos vendidos na loja. Pós-venda (R$ 0,00 pro cliente).
+                  Garantia de 90 dias (3 meses) para Androids novos vendidos na loja. Pós-venda (R$ 0,00 pro cliente).
                 </p>
               </button>
 
@@ -1017,9 +1017,9 @@ export default function NovaOSPage() {
                 </span>
                 <span className="text-sm font-extrabold text-slate-900">
                   {!tipoCobertura && '⚠️ Nenhum tipo selecionado'}
-                  {tipoCobertura === 'Particular' && '🛠️ Assistência Particular (cliente paga)'}
-                  {tipoCobertura === 'Garantia da Loja' && '🛡️ Garantia Seminovo 180d (R$ 0,00)'}
-                  {tipoCobertura === 'Garantia Android' && '📱 Garantia Android 90d (R$ 0,00)'}
+                  {tipoCobertura === 'Particular' && '🛠️ Assistência Particular (Gar. 90 dias / 3 meses)'}
+                  {tipoCobertura === 'Garantia da Loja' && '🛡️ Garantia Seminovo - 90 dias (3 meses) (R$ 0,00)'}
+                  {tipoCobertura === 'Garantia Android' && '📱 Garantia Android - 90 dias (3 meses) (R$ 0,00)'}
                   {tipoCobertura === 'Revisão / Upgrade' && '🔄 Revisão / Trade-in (estoque loja)'}
                 </span>
               </div>

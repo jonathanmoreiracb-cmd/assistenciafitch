@@ -535,9 +535,9 @@ export default function DashboardPage() {
               }`}
             >
               <option value="todos">Serviço: Todos</option>
-              <option value="Particular">Particular</option>
-              <option value="Garantia da Loja">Garantia Seminovo (180d)</option>
-              <option value="Garantia Android">Garantia Android (90d)</option>
+              <option value="Particular">Particular (Gar. 90d / 3 meses)</option>
+              <option value="Garantia da Loja">Garantia Seminovo (90 dias / 3 meses)</option>
+              <option value="Garantia Android">Garantia Android (90 dias / 3 meses)</option>
               <option value="Revisão / Upgrade">Revisão / Trade-in</option>
             </select>
 

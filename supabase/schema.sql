@@ -49,6 +49,7 @@ INSERT INTO usuarios (id, nome, email, senha, cargo, meta_mensal_os, percentual_
   ('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', 'Vanessa', 'vanessa@fitch.com', 'FITCH123', 'vendedor', 20, 5.00),
   ('bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb', 'Larissa', 'larissa@fitch.com', 'FITCH123', 'vendedor', 20, 5.00),
   ('dddddddd-dddd-dddd-dddd-dddddddddddd', 'Juliana', 'juliana@fitch.com', 'FITCH123', 'vendedor', 20, 5.00),
+  ('eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee', 'Maria Eduarda', 'mariaeduarda@fitch.com', 'FITCH123', 'vendedor', 20, 5.00),
   ('cccccccc-cccc-cccc-cccc-cccccccccccc', 'Henrike', 'henrike@fitch.com', 'FITCH123', 'tecnico', 0, 0.00)
 ON CONFLICT (email) DO NOTHING;
 

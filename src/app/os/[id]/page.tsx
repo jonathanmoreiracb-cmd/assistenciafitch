@@ -215,6 +215,7 @@ export default function OSDetalhesPage() {
         setOs(updated);
         setShowSyscorBaixaModal(false);
         setSyscorVendaInput('');
+        EstoqueService.getPecas().then(setEstoquePecas).catch(() => {});
         toast.success(`Baixa efetuada com sucesso! Venda Syscor #${updated.numero_venda_syscor} vinculada e estoque atualizado.`);
       }
     } catch (err) {
@@ -416,9 +417,12 @@ export default function OSDetalhesPage() {
         if (novaPecaModo === 'garantia') {
           setNovaPecaPreco('0.00');
         }
+        EstoqueService.getPecas().then(setEstoquePecas).catch(() => {});
         toast.success(
           novaPecaModo === 'garantia'
             ? '🛡️ Peça de Garantia adicionada! (R$ 0,00 ao cliente • Saída de estoque garantida)'
+            : selectedEstoqueId
+            ? 'Peça adicionada e baixada do estoque!'
             : 'Peça adicionada ao orçamento!'
         );
       }
@@ -432,7 +436,8 @@ export default function OSDetalhesPage() {
       const updated = await OSService.removerItemPeca(osId, pecaId);
       if (updated) {
         setOs(updated);
-        toast.success('Peça removida.');
+        EstoqueService.getPecas().then(setEstoquePecas).catch(() => {});
+        toast.success('Peça removida e devolvida ao estoque.');
       }
     } catch (e) {
       toast.error('Erro ao remover peça.');

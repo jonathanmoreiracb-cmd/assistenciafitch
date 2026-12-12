@@ -89,7 +89,7 @@ export default function RelatoriosPage() {
   const ordensFiltradas = useMemo(() => {
     return ordens.filter((os) => {
       if (periodo === 'todos') return true;
-      const dataStr = os.data_conclusao || os.data_baixa || os.data_entrada;
+      const dataStr = os.data_baixa || os.data_conclusao || os.data_entrada;
       if (!dataStr) return true;
       const d = new Date(dataStr);
       const hoje = new Date();
@@ -198,7 +198,7 @@ export default function RelatoriosPage() {
     return ordensFiltradas
       .filter((o) => o.status !== 'cancelado')
       .flatMap((o) => {
-        const dataReferencia = o.data_conclusao || o.data_baixa || o.data_entrada;
+        const dataReferencia = o.data_baixa || o.data_conclusao || o.data_entrada;
         const diasGarantia = o.garantia_dias || 90;
         const diasPassados = Math.max(
           0,

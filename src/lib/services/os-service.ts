@@ -445,14 +445,53 @@ export const OSService = {
     const isConcluido = novoStatus === 'pronto_para_retirada' || novoStatus === 'entregue';
     const dataConcl = isConcluido ? new Date().toISOString() : null;
 
+    let baixaEstoqueRealizada = false;
+    if (isConcluido) {
+      const osAtual = await this.getOrdemServicoById(id);
+      if (osAtual && !osAtual.baixa_estoque_realizada && osAtual.pecas && osAtual.pecas.length > 0) {
+        for (const peca of osAtual.pecas) {
+          if (peca.peca_estoque_id) {
+            try {
+              await EstoqueService.darSaidaEstoque(peca.peca_estoque_id, peca.quantidade || 1);
+            } catch (err) {
+              console.error('Erro ao dar baixa no estoque ao concluir OS:', peca, err);
+            }
+          }
+        }
+        baixaEstoqueRealizada = true;
+      } else if (osAtual?.baixa_estoque_realizada) {
+        baixaEstoqueRealizada = true;
+      }
+    }
+
     if (supabase && sanitizeUuid(id)) {
       try {
-        const { data, error } = await supabase
+        const updatePayload: any = {
+          status: novoStatus,
+          data_conclusao: dataConcl,
+          updated_at: new Date().toISOString(),
+        };
+        if (baixaEstoqueRealizada) {
+          updatePayload.baixa_estoque_realizada = true;
+        }
+
+        let { data, error } = await supabase
           .from('ordens_servico')
-          .update({ status: novoStatus, data_conclusao: dataConcl, updated_at: new Date().toISOString() })
+          .update(updatePayload)
           .eq('id', id)
           .select()
           .single();
+
+        if (error && isMissingColumnError(error) && 'baixa_estoque_realizada' in updatePayload) {
+          delete updatePayload.baixa_estoque_realizada;
+          ({ data, error } = await supabase
+            .from('ordens_servico')
+            .update(updatePayload)
+            .eq('id', id)
+            .select()
+            .single());
+        }
+
         if (error) console.error('Supabase atualizarStatusOS error:', error);
         if (!error && data) return data as OrdemServico;
       } catch (e) {
@@ -464,6 +503,7 @@ export const OSService = {
     if (index !== -1) {
       localOSStore[index].status = novoStatus;
       if (isConcluido) localOSStore[index].data_conclusao = dataConcl;
+      if (baixaEstoqueRealizada) localOSStore[index].baixa_estoque_realizada = true;
       localOSStore[index].updated_at = new Date().toISOString();
       persistLocalState();
       return localOSStore[index];
@@ -642,14 +682,14 @@ export const OSService = {
         if (error) console.error('Supabase darBaixaPagamentoSyscor error:', error);
         if (!error && data) return data as OrdemServico;
 
-        // Banco ainda sem as colunas novas: salva ao menos status/pagamento/data
+        // Banco ainda sem as colunas novas: salva ao menos status/pagamento/data_conclusao atualizada
         if (error && isMissingColumnError(error)) {
           const { data: retryData, error: retryErr } = await supabase
             .from('ordens_servico')
             .update({
               status: payload.status,
               forma_pagamento: payload.forma_pagamento,
-              data_conclusao: payload.data_conclusao,
+              data_conclusao: nowIso,
               updated_at: payload.updated_at,
             })
             .eq('id', id)
@@ -829,16 +869,38 @@ export const OSService = {
       created_at: new Date().toISOString(),
     };
 
+    const pecaEstoqueUuid = sanitizeUuid(item.peca_estoque_id);
+    const qtd = Number(item.quantidade) || 1;
+
     const supabase = createClient();
     if (supabase && sanitizeUuid(osId)) {
       try {
-        await supabase.from('os_itens_pecas').insert([{
+        const { error: insertErr } = await supabase.from('os_itens_pecas').insert([{
           ...novoItem,
-          peca_estoque_id: sanitizeUuid(item.peca_estoque_id),
+          peca_estoque_id: pecaEstoqueUuid,
         }]);
+        if (insertErr) {
+          console.error('Supabase adicionarItemPeca error:', insertErr);
+          throw new Error(insertErr.message);
+        }
+
+        // Dar baixa imediata no estoque ao vincular/adicionar a peça na O.S.
+        if (item.peca_estoque_id) {
+          await EstoqueService.darSaidaEstoque(item.peca_estoque_id, qtd);
+          // Marca na O.S. que a baixa já foi realizada para evitar baixa duplicada no fechamento
+          const { error: flagErr } = await supabase
+            .from('ordens_servico')
+            .update({ baixa_estoque_realizada: true, updated_at: new Date().toISOString() })
+            .eq('id', osId);
+          if (flagErr && !isMissingColumnError(flagErr)) {
+            console.warn('Erro ao marcar baixa_estoque_realizada:', flagErr);
+          }
+        }
+
         return this.getOrdemServicoById(osId);
       } catch (e) {
         console.error(e);
+        throw e;
       }
     }
 
@@ -846,6 +908,11 @@ export const OSService = {
     if (index !== -1) {
       const pecasAtuais = localOSStore[index].pecas || [];
       localOSStore[index].pecas = [...pecasAtuais, novoItem];
+
+      if (item.peca_estoque_id) {
+        await EstoqueService.darSaidaEstoque(item.peca_estoque_id, qtd);
+        localOSStore[index].baixa_estoque_realizada = true;
+      }
 
       const somaPecas = localOSStore[index].pecas.reduce(
         (acc, p) => acc + (p.preco_venda * p.quantidade),
@@ -868,7 +935,19 @@ export const OSService = {
     const supabase = createClient();
     if (supabase && sanitizeUuid(osId)) {
       try {
-        await supabase.from('os_itens_pecas').delete().eq('id', pecaId);
+        const { data: itemRemovido } = await supabase
+          .from('os_itens_pecas')
+          .select('peca_estoque_id, quantidade')
+          .eq('id', pecaId)
+          .maybeSingle();
+
+        const { error: delErr } = await supabase.from('os_itens_pecas').delete().eq('id', pecaId);
+        if (!delErr && itemRemovido?.peca_estoque_id) {
+          await EstoqueService.darEntradaEstoque(
+            itemRemovido.peca_estoque_id,
+            Number(itemRemovido.quantidade) || 1
+          );
+        }
         return this.getOrdemServicoById(osId);
       } catch (e) {
         console.error(e);
@@ -877,7 +956,15 @@ export const OSService = {
 
     const index = localOSStore.findIndex((o) => o.id === osId);
     if (index !== -1 && localOSStore[index].pecas) {
+      const itemRemovido = localOSStore[index].pecas.find((p) => p.id === pecaId);
       localOSStore[index].pecas = localOSStore[index].pecas.filter((p) => p.id !== pecaId);
+
+      if (itemRemovido?.peca_estoque_id) {
+        await EstoqueService.darEntradaEstoque(
+          itemRemovido.peca_estoque_id,
+          Number(itemRemovido.quantidade) || 1
+        );
+      }
 
       const somaPecas = localOSStore[index].pecas.reduce(
         (acc, p) => acc + (p.preco_venda * p.quantidade),
@@ -1007,11 +1094,19 @@ export const OSService = {
     if (supabase) {
       try {
         const primeiroDiaMes = new Date(anoAtual, mesAtual, 1).toISOString();
-        const { data } = await supabase
+        let { data, error } = await supabase
           .from('ordens_servico')
           .select('valor_total')
           .in('status', ['pronto_para_retirada', 'entregue'])
-          .gte('data_conclusao', primeiroDiaMes);
+          .or(`data_baixa.gte.${primeiroDiaMes},and(data_baixa.is.null,data_conclusao.gte.${primeiroDiaMes})`);
+
+        if (error && isMissingColumnError(error)) {
+          ({ data, error } = await supabase
+            .from('ordens_servico')
+            .select('valor_total')
+            .in('status', ['pronto_para_retirada', 'entregue'])
+            .gte('data_conclusao', primeiroDiaMes));
+        }
 
         if (data) {
           faturamentoMes = data.reduce((acc: number, item: any) => acc + Number(item.valor_total || 0), 0);
@@ -1023,7 +1118,7 @@ export const OSService = {
       faturamentoMes = localOSStore
         .filter((o) => {
           if (o.status !== 'pronto_para_retirada' && o.status !== 'entregue') return false;
-          const d = new Date(o.data_conclusao || o.data_entrada);
+          const d = new Date(o.data_baixa || o.data_conclusao || o.data_entrada);
           return d.getMonth() === mesAtual && d.getFullYear() === anoAtual;
         })
         .reduce((acc, o) => acc + (o.valor_total || 0), 0);

@@ -403,7 +403,7 @@ export const EstoqueService = {
     );
   },
 
-  async darSaidaEstoque(id: string, quantidadeReduzir: number): Promise<PecaEstoque | null> {
+  async ajustarQuantidadeEstoque(id: string, delta: number): Promise<PecaEstoque | null> {
     let currentItem = localEstoque.find((p) => p.id === id);
 
     const supabase = createClient();
@@ -417,7 +417,7 @@ export const EstoqueService = {
     if (!currentItem) return null;
 
     const qtdAtual = Number(currentItem.quantidade_estoque) || 0;
-    const qtdNova = Math.max(0, qtdAtual - Number(quantidadeReduzir));
+    const qtdNova = Math.max(0, qtdAtual + delta);
 
     if (supabase) {
       try {
@@ -435,7 +435,7 @@ export const EstoqueService = {
           return updated;
         }
       } catch (e) {
-        console.error('Supabase darSaidaEstoque error:', e);
+        console.error('Supabase ajustarQuantidadeEstoque error:', e);
       }
     }
 
@@ -444,5 +444,9 @@ export const EstoqueService = {
     if (idx !== -1) localEstoque[idx] = currentItem;
     persistLocalEstoque();
     return { ...currentItem };
+  },
+
+  async darSaidaEstoque(id: string, quantidadeReduzir: number): Promise<PecaEstoque | null> {
+    return this.ajustarQuantidadeEstoque(id, -Math.abs(Number(quantidadeReduzir) || 0));
   },
 };

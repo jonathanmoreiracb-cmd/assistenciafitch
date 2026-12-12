@@ -17,6 +17,9 @@ import {
   Clock,
   ShieldCheck,
   ExternalLink,
+  Minus,
+  Zap,
+  RotateCcw,
 } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { EstoqueService } from '@/lib/services/estoque-service';
@@ -27,6 +30,8 @@ import {
   TipoQualidadePeca,
   CategoriaPeca,
   MarcaPeca,
+  MotivoSaidaAvulsa,
+  SaidaAvulsaEstoque,
   Usuario,
   OrdemServico,
 } from '@/types';
@@ -50,14 +55,23 @@ const CATEGORIAS_LIST: { id: CategoriaPeca; label: string; icon: string }[] = [
 
 const MARCAS_LIST: MarcaPeca[] = ['Apple', 'Samsung', 'Xiaomi', 'Motorola', 'Outra'];
 
+const MOTIVOS_SAIDA_AVULSA: { value: MotivoSaidaAvulsa; icon: string; label: string }[] = [
+  { value: 'Aparelho da Loja / Vitrine', icon: '🏪', label: 'Aparelho da Loja / Vitrine' },
+  { value: 'Revisão Trade-in', icon: '🔄', label: 'Revisão Trade-in' },
+  { value: 'Garantia Interna', icon: '🛡️', label: 'Garantia Interna' },
+  { value: 'Quebra / Teste', icon: '⚠️', label: 'Quebra / Teste' },
+];
+
 export default function EstoquePage() {
   const router = useRouter();
   const [pecas, setPecas] = useState<PecaEstoque[]>([]);
   const [ordensComPecas, setOrdensComPecas] = useState<OrdemServico[]>([]);
+  const [saidasAvulsas, setSaidasAvulsas] = useState<SaidaAvulsaEstoque[]>([]);
   const [loading, setLoading] = useState(true);
 
-  // Tab State: Inventário vs Histórico de Saídas
-  const [activeMainTab, setActiveMainTab] = useState<'inventario' | 'saidas'>('inventario');
+  // Tab State: Inventário vs Uso Interno vs Histórico de Saídas O.S.
+  const [activeMainTab, setActiveMainTab] = useState<'inventario' | 'uso_interno' | 'saidas'>('inventario');
+  const [searchUsoInterno, setSearchUsoInterno] = useState('');
 
   // Search & Filter State
   const [searchQuery, setSearchQuery] = useState('');
@@ -96,15 +110,24 @@ export default function EstoquePage() {
   const [restockCustoNovo, setRestockCustoNovo] = useState('100.00');
   const [restockPrecoVenda, setRestockPrecoVenda] = useState('250.00');
 
+  // Baixa Rápida (Uso Interno Loja) Modal State
+  const [baixaRapidaItem, setBaixaRapidaItem] = useState<PecaEstoque | null>(null);
+  const [baixaRapidaQtd, setBaixaRapidaQtd] = useState(1);
+  const [baixaRapidaMotivo, setBaixaRapidaMotivo] = useState<MotivoSaidaAvulsa>('Aparelho da Loja / Vitrine');
+  const [baixaRapidaAparelho, setBaixaRapidaAparelho] = useState('');
+  const [baixaRapidaSubmitting, setBaixaRapidaSubmitting] = useState(false);
+
   const loadData = async () => {
     setLoading(true);
     try {
-      const [dataPecas, dataOrdens] = await Promise.all([
+      const [dataPecas, dataOrdens, dataAvulsas] = await Promise.all([
         EstoqueService.getPecas(),
         OSService.getOrdensServico(),
+        EstoqueService.getSaidasAvulsas(),
       ]);
       setPecas(dataPecas);
       setOrdensComPecas(dataOrdens);
+      setSaidasAvulsas(dataAvulsas);
     } catch (e) {
       toast.error('Erro ao carregar estoque.');
     } finally {
@@ -259,6 +282,72 @@ export default function EstoquePage() {
     }
   };
 
+  const handleOpenBaixaRapida = (peca: PecaEstoque) => {
+    setBaixaRapidaItem(peca);
+    setBaixaRapidaQtd(1);
+    setBaixaRapidaMotivo('Aparelho da Loja / Vitrine');
+    setBaixaRapidaAparelho('');
+  };
+
+  const handleConfirmarBaixaRapida = async () => {
+    if (!baixaRapidaItem) return;
+    if (baixaRapidaQtd <= 0) {
+      toast.error('Informe uma quantidade válida.');
+      return;
+    }
+    if (baixaRapidaQtd > Number(baixaRapidaItem.quantidade_estoque || 0)) {
+      toast.error('Quantidade maior do que o disponível em estoque.');
+      return;
+    }
+
+    setBaixaRapidaSubmitting(true);
+    try {
+      const { salvoNaNuvem } = await EstoqueService.registrarSaidaAvulsa({
+        peca: baixaRapidaItem,
+        quantidade: baixaRapidaQtd,
+        motivo: baixaRapidaMotivo,
+        aparelho_referencia: baixaRapidaAparelho,
+        tecnico_nome: currentUser?.nome || 'Técnico',
+      });
+      toast.success(
+        salvoNaNuvem
+          ? `⚡ Baixa de -${baixaRapidaQtd} un registrada! Estoque e custo da loja atualizados.`
+          : `⚡ Baixa de -${baixaRapidaQtd} un aplicada no estoque! (Histórico salvo localmente até rodar o SQL no Supabase)`
+      );
+      setBaixaRapidaItem(null);
+      loadData();
+    } catch (e) {
+      toast.error('Erro ao registrar baixa rápida.');
+    } finally {
+      setBaixaRapidaSubmitting(false);
+    }
+  };
+
+  const handleEstornarSaidaAvulsa = async (saida: SaidaAvulsaEstoque) => {
+    if (!confirm(`Deseja estornar a saída de ${saida.quantidade}x "${saida.peca_descricao}" e devolver ao estoque?`)) {
+      return;
+    }
+    try {
+      await EstoqueService.estornarSaidaAvulsa(saida);
+      toast.success('Saída estornada e peça devolvida ao estoque.');
+      loadData();
+    } catch (e) {
+      toast.error('Erro ao estornar saída.');
+    }
+  };
+
+  const saidasAvulsasFiltradas = saidasAvulsas.filter((s) => {
+    if (!searchUsoInterno.trim()) return true;
+    const q = searchUsoInterno.toLowerCase().trim();
+    return (
+      s.peca_descricao.toLowerCase().includes(q) ||
+      (s.peca_sku || '').toLowerCase().includes(q) ||
+      (s.motivo || '').toLowerCase().includes(q) ||
+      (s.aparelho_referencia || '').toLowerCase().includes(q) ||
+      (s.tecnico_nome || '').toLowerCase().includes(q)
+    );
+  });
+
   // Filtered Parts
   const pecasFiltradas = pecas.filter((p) => {
     // Text search
@@ -387,11 +476,11 @@ export default function EstoquePage() {
         </div>
       </div>
 
-      {/* TABS NAVEGAÇÃO: INVENTÁRIO vs HISTÓRICO DE SAÍDAS */}
-      <div className="flex items-center gap-1.5 bg-slate-100/80 p-1 rounded-full w-fit">
+      {/* TABS NAVEGAÇÃO: INVENTÁRIO vs USO INTERNO vs HISTÓRICO DE SAÍDAS */}
+      <div className="flex items-center gap-1.5 bg-slate-100/80 p-1 rounded-full w-fit max-w-full overflow-x-auto no-scrollbar">
         <button
           onClick={() => setActiveMainTab('inventario')}
-          className={`px-4 py-2 rounded-full text-xs font-bold transition-all flex items-center gap-1.5 ${
+          className={`px-4 py-2 rounded-full text-xs font-bold transition-all flex items-center gap-1.5 whitespace-nowrap ${
             activeMainTab === 'inventario'
               ? 'bg-white text-slate-900 shadow-xs'
               : 'text-slate-600 hover:text-slate-900'
@@ -401,15 +490,26 @@ export default function EstoquePage() {
           Itens em Estoque ({pecas.length})
         </button>
         <button
+          onClick={() => setActiveMainTab('uso_interno')}
+          className={`px-4 py-2 rounded-full text-xs font-bold transition-all flex items-center gap-1.5 whitespace-nowrap ${
+            activeMainTab === 'uso_interno'
+              ? 'bg-white text-slate-900 shadow-xs'
+              : 'text-slate-600 hover:text-slate-900'
+          }`}
+        >
+          <Zap className="w-4 h-4 text-amber-500" />
+          Uso Interno / Loja ({saidasAvulsas.length})
+        </button>
+        <button
           onClick={() => setActiveMainTab('saidas')}
-          className={`px-4 py-2 rounded-full text-xs font-bold transition-all flex items-center gap-1.5 ${
+          className={`px-4 py-2 rounded-full text-xs font-bold transition-all flex items-center gap-1.5 whitespace-nowrap ${
             activeMainTab === 'saidas'
               ? 'bg-white text-slate-900 shadow-xs'
               : 'text-slate-600 hover:text-slate-900'
           }`}
         >
           <Clock className="w-4 h-4 text-indigo-600" />
-          Histórico de Saídas & Garantias ({todasSaidasPecas.length})
+          Histórico de Saídas O.S. ({todasSaidasPecas.length})
         </button>
       </div>
 
@@ -650,6 +750,14 @@ export default function EstoquePage() {
 
                     <div className="flex items-center gap-1.5">
                       <button
+                        onClick={() => handleOpenBaixaRapida(p)}
+                        disabled={Number(p.quantidade_estoque) <= 0}
+                        className="px-2.5 py-1 bg-amber-500 hover:bg-amber-600 disabled:opacity-40 text-white rounded-full font-bold text-[10px] inline-flex items-center gap-1 shadow-2xs"
+                        title="Dar baixa rápida para aparelho da loja (sem O.S.)"
+                      >
+                        <Minus className="w-3 h-3" /> Usar Loja
+                      </button>
+                      <button
                         onClick={() => handleOpenRestockModal(p)}
                         className="px-3 py-1 bg-[#0071e3] text-white rounded-full font-bold text-[10px] inline-flex items-center gap-1 shadow-2xs"
                       >
@@ -759,8 +867,16 @@ export default function EstoquePage() {
                       <td className="py-3 px-3 text-right">
                         <div className="flex items-center justify-end gap-1.5">
                           <button
+                            onClick={() => handleOpenBaixaRapida(p)}
+                            disabled={Number(p.quantidade_estoque) <= 0}
+                            className="px-2.5 py-1 bg-amber-500/15 hover:bg-amber-500/25 disabled:opacity-40 text-amber-800 border border-amber-300/80 rounded-full font-bold text-[10px] inline-flex items-center gap-1 transition-colors whitespace-nowrap"
+                            title="Dar baixa rápida para aparelho da loja (sem precisar abrir O.S.)"
+                          >
+                            <Minus className="w-3 h-3" /> Usar Loja
+                          </button>
+                          <button
                             onClick={() => handleOpenRestockModal(p)}
-                            className="px-2.5 py-1 bg-[#0071e3]/10 hover:bg-[#0071e3]/20 text-[#0071e3] rounded-full font-bold text-[10px] inline-flex items-center gap-1 transition-colors"
+                            className="px-2.5 py-1 bg-[#0071e3]/10 hover:bg-[#0071e3]/20 text-[#0071e3] rounded-full font-bold text-[10px] inline-flex items-center gap-1 transition-colors whitespace-nowrap"
                             title="Dar entrada de lote no estoque"
                           >
                             <Plus className="w-3 h-3" /> Entrada
@@ -790,6 +906,136 @@ export default function EstoquePage() {
         </div>
       </div>
     </>
+  ) : activeMainTab === 'uso_interno' ? (
+    /* SEÇÃO: SAÍDAS AVULSAS / USO INTERNO DA LOJA (SEM O.S.) */
+    <div className="space-y-5">
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-4">
+        <div className="apple-card p-4 sm:p-5">
+          <span className="text-[11px] sm:text-xs font-semibold text-slate-500 block">
+            Peças Usadas na Loja (sem O.S.)
+          </span>
+          <p className="text-2xl sm:text-3xl font-black text-amber-600 mt-1 font-mono">
+            {saidasAvulsas.reduce((acc, s) => acc + Number(s.quantidade || 1), 0)}{' '}
+            <span className="text-sm font-normal text-slate-500">un</span>
+          </p>
+          <span className="text-[10px] text-slate-400">
+            Total de baixas rápidas registradas
+          </span>
+        </div>
+
+        <div className="apple-card p-4 sm:p-5">
+          <span className="text-[11px] sm:text-xs font-semibold text-slate-500 block">
+            Custo Total (Uso Interno Loja)
+          </span>
+          <p className="text-2xl sm:text-3xl font-black text-red-600 mt-1 font-mono">
+            R$ {saidasAvulsas.reduce((acc, s) => acc + Number(s.custo_total || 0), 0).toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
+          </p>
+          <span className="text-[10px] text-slate-400">
+            Contabilizado automaticamente nos Relatórios
+          </span>
+        </div>
+
+        <div className="apple-card p-4 sm:p-5 bg-amber-50/50 border-amber-200/80 flex flex-col justify-between">
+          <div>
+            <span className="text-[11px] sm:text-xs font-bold text-amber-900 block">
+              ⚡ Como dar baixa rápida
+            </span>
+            <p className="text-[11px] text-amber-800/90 mt-1">
+              Na aba <strong>Itens em Estoque</strong>, clique em <strong>− Usar Loja</strong> na peça desejada para descontar em 2 cliques sem abrir O.S.
+            </p>
+          </div>
+          <button
+            onClick={() => setActiveMainTab('inventario')}
+            className="mt-2 self-start px-3 py-1 rounded-full bg-amber-500 hover:bg-amber-600 text-white text-[11px] font-bold"
+          >
+            Ir para Estoque
+          </button>
+        </div>
+      </div>
+
+      <div className="apple-card p-4 sm:p-5 space-y-4">
+        <div className="relative w-full sm:w-96">
+          <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+          <input
+            type="text"
+            placeholder="Buscar por peça, motivo, aparelho/IMEI ou técnico..."
+            value={searchUsoInterno}
+            onChange={(e) => setSearchUsoInterno(e.target.value)}
+            className="w-full bg-slate-100/80 border border-slate-200/80 rounded-full pl-9 pr-3.5 py-2 text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-amber-500/30"
+          />
+        </div>
+
+        <div className="overflow-x-auto">
+          <table className="w-full text-left text-xs border-collapse">
+            <thead>
+              <tr className="border-b border-slate-200 text-slate-400 font-semibold uppercase text-[10px] bg-slate-50/50">
+                <th className="py-2.5 px-3">Data</th>
+                <th className="py-2.5 px-3">Peça</th>
+                <th className="py-2.5 px-3">Motivo</th>
+                <th className="py-2.5 px-3">Aparelho / IMEI</th>
+                <th className="py-2.5 px-3">Técnico</th>
+                <th className="py-2.5 px-3 text-center">Qtd</th>
+                <th className="py-2.5 px-3 text-right">Custo Total</th>
+                <th className="py-2.5 px-3 text-right">Ação</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {saidasAvulsasFiltradas.length === 0 ? (
+                <tr>
+                  <td colSpan={8} className="py-8 text-center text-slate-400">
+                    Nenhuma saída avulsa de uso interno registrada ainda.
+                  </td>
+                </tr>
+              ) : (
+                saidasAvulsasFiltradas.map((s) => (
+                  <tr key={s.id} className="hover:bg-slate-50 transition-colors">
+                    <td className="py-3 px-3 font-mono text-slate-600 whitespace-nowrap">
+                      {new Date(s.data_saida).toLocaleDateString('pt-BR', {
+                        day: '2-digit',
+                        month: '2-digit',
+                        year: 'numeric',
+                      })}
+                    </td>
+                    <td className="py-3 px-3">
+                      <div className="font-bold text-slate-900">{s.peca_descricao}</div>
+                      {s.peca_sku && (
+                        <div className="text-[10px] font-mono text-slate-400">{s.peca_sku}</div>
+                      )}
+                    </td>
+                    <td className="py-3 px-3">
+                      <span className="bg-amber-100 text-amber-900 border border-amber-200 text-[10px] font-bold px-2.5 py-0.5 rounded-full whitespace-nowrap">
+                        {s.motivo}
+                      </span>
+                    </td>
+                    <td className="py-3 px-3 text-slate-700 font-medium">
+                      {s.aparelho_referencia || <span className="text-slate-400">—</span>}
+                    </td>
+                    <td className="py-3 px-3 text-slate-600">
+                      {s.tecnico_nome || '—'}
+                    </td>
+                    <td className="py-3 px-3 text-center font-mono font-bold text-slate-900">
+                      {s.quantidade} un
+                    </td>
+                    <td className="py-3 px-3 text-right font-mono font-bold text-red-600 whitespace-nowrap">
+                      R$ {Number(s.custo_total || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
+                    </td>
+                    <td className="py-3 px-3 text-right">
+                      <button
+                        onClick={() => handleEstornarSaidaAvulsa(s)}
+                        className="px-2.5 py-1 rounded-full text-[10px] font-bold text-slate-600 hover:text-red-600 hover:bg-red-50 border border-slate-200 inline-flex items-center gap-1 transition-colors"
+                        title="Desfazer baixa e devolver peça ao estoque"
+                      >
+                        <RotateCcw className="w-3 h-3" /> Estornar
+                      </button>
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
   ) : (
     /* SEÇÃO: HISTÓRICO DE SAÍDAS & GARANTIAS */
     <div className="space-y-5">
@@ -1331,6 +1577,129 @@ export default function EstoquePage() {
           </div>
         );
       })()}
+
+      {/* MODAL: BAIXA RÁPIDA (USO INTERNO LOJA SEM O.S.) */}
+      {baixaRapidaItem && (
+        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="apple-card bg-white p-6 max-w-md w-full space-y-4 shadow-2xl">
+            <div className="flex justify-between items-center border-b border-slate-100 pb-3">
+              <h3 className="text-sm font-bold text-slate-900 flex items-center gap-1.5">
+                <Zap className="w-4 h-4 text-amber-500" />
+                Baixa Rápida — Uso Interno (sem O.S.)
+              </h3>
+              <button
+                onClick={() => setBaixaRapidaItem(null)}
+                className="text-slate-400 hover:text-slate-900 font-bold"
+              >
+                ✕
+              </button>
+            </div>
+
+            <div className="bg-amber-50/70 p-3 rounded-2xl border border-amber-200/80 space-y-1">
+              <span className="text-[10px] font-mono font-bold text-amber-800 uppercase block">
+                {baixaRapidaItem.codigo_sku} • {baixaRapidaItem.modelo_compativel}
+              </span>
+              <p className="font-bold text-slate-900 text-xs">{baixaRapidaItem.descricao}</p>
+              <p className="text-[11px] text-slate-600">
+                Disponível: <strong className="text-slate-900">{baixaRapidaItem.quantidade_estoque} un</strong> • Custo Unit.:{' '}
+                <strong className="text-red-700">R$ {Number(baixaRapidaItem.custo_unitario || 0).toFixed(2)}</strong>
+              </p>
+            </div>
+
+            <div className="space-y-3 text-xs">
+              <div>
+                <label className="block text-slate-700 font-bold mb-1.5">
+                  Motivo do Uso (1 clique) *
+                </label>
+                <div className="grid grid-cols-2 gap-2">
+                  {MOTIVOS_SAIDA_AVULSA.map((m) => (
+                    <button
+                      key={m.value}
+                      type="button"
+                      onClick={() => setBaixaRapidaMotivo(m.value)}
+                      className={`p-2.5 rounded-xl border text-left text-[11px] font-bold transition-all ${
+                        baixaRapidaMotivo === m.value
+                          ? 'bg-amber-500 text-white border-amber-500 shadow-xs'
+                          : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-amber-50'
+                      }`}
+                    >
+                      {m.icon} {m.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-3 gap-3 items-end">
+                <div>
+                  <label className="block text-slate-700 font-bold mb-1">Quantidade</label>
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => setBaixaRapidaQtd((q) => Math.max(1, q - 1))}
+                      className="w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 font-bold text-slate-700"
+                    >
+                      −
+                    </button>
+                    <span className="flex-1 text-center font-mono font-black text-sm text-slate-900">
+                      {baixaRapidaQtd}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setBaixaRapidaQtd((q) =>
+                          Math.min(Number(baixaRapidaItem.quantidade_estoque || 1), q + 1)
+                        )
+                      }
+                      className="w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 font-bold text-slate-700"
+                    >
+                      +
+                    </button>
+                  </div>
+                </div>
+
+                <div className="col-span-2">
+                  <label className="block text-slate-700 font-bold mb-1">
+                    Aparelho / IMEI <span className="font-normal text-slate-400">(opcional)</span>
+                  </label>
+                  <input
+                    type="text"
+                    value={baixaRapidaAparelho}
+                    onChange={(e) => setBaixaRapidaAparelho(e.target.value)}
+                    placeholder="Ex: iPhone 13 128GB vitrine"
+                    className="w-full bg-slate-100/80 border border-slate-200/80 rounded-full px-3.5 py-2 text-xs text-slate-900 focus:outline-none focus:bg-white focus:ring-2 focus:ring-amber-500/30"
+                  />
+                </div>
+              </div>
+
+              <div className="bg-slate-50 border border-slate-200/80 p-3 rounded-2xl flex items-center justify-between text-[11px]">
+                <span className="text-slate-600 font-semibold">Custo contabilizado no mês:</span>
+                <span className="font-mono font-black text-red-600 text-sm">
+                  R$ {(Number(baixaRapidaItem.custo_unitario || 0) * baixaRapidaQtd).toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
+                </span>
+              </div>
+            </div>
+
+            <div className="flex justify-end gap-2 pt-3 border-t border-slate-100">
+              <button
+                type="button"
+                onClick={() => setBaixaRapidaItem(null)}
+                className="px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-100 rounded-full"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                disabled={baixaRapidaSubmitting}
+                onClick={handleConfirmarBaixaRapida}
+                className="px-5 py-2 text-xs font-bold bg-amber-500 hover:bg-amber-600 disabled:opacity-50 text-white rounded-full shadow-sm inline-flex items-center gap-1.5"
+              >
+                <Zap className="w-3.5 h-3.5" />
+                {baixaRapidaSubmitting ? 'Salvando...' : `Confirmar Baixa (−${baixaRapidaQtd} un)`}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

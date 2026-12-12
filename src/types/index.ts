@@ -69,6 +69,29 @@ export interface PecaEstoque {
   created_at?: string;
 }
 
+export type MotivoSaidaAvulsa =
+  | 'Aparelho da Loja / Vitrine'
+  | 'Revisão Trade-in'
+  | 'Garantia Interna'
+  | 'Quebra / Teste';
+
+export interface SaidaAvulsaEstoque {
+  id: string;
+  peca_estoque_id?: string | null;
+  peca_descricao: string;
+  peca_sku?: string | null;
+  peca_qualidade?: string | null;
+  quantidade: number;
+  custo_unitario: number;
+  custo_total: number;
+  motivo: MotivoSaidaAvulsa | string;
+  aparelho_referencia?: string | null;
+  tecnico_nome?: string | null;
+  observacoes?: string | null;
+  data_saida: string;
+  created_at?: string;
+}
+
 export interface ChecklistEntrada {
   face_id: 'ok' | 'defeito' | 'nao_se_aplica';
   true_tone: 'ok' | 'defeito' | 'nao_se_aplica';

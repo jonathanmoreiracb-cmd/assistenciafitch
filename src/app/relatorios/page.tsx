@@ -23,9 +23,10 @@ import {
   Filter,
 } from 'lucide-react';
 import { OSService } from '@/lib/services/os-service';
+import { EstoqueService } from '@/lib/services/estoque-service';
 import { AuthService } from '@/lib/services/auth-service';
 import { calcularComissaoVolume } from '@/lib/utils/commission';
-import { DesempenhoVendedor, OrdemServico, Usuario } from '@/types';
+import { DesempenhoVendedor, OrdemServico, SaidaAvulsaEstoque, Usuario } from '@/types';
 import { toast } from 'sonner';
 
 export default function RelatoriosPage() {
@@ -34,6 +35,7 @@ export default function RelatoriosPage() {
   const [mesPersonalizado, setMesPersonalizado] = useState<string>(''); // YYYY-MM
   const [loading, setLoading] = useState(true);
   const [ordens, setOrdens] = useState<OrdemServico[]>([]);
+  const [saidasAvulsas, setSaidasAvulsas] = useState<SaidaAvulsaEstoque[]>([]);
   const [searchPeca, setSearchPeca] = useState('');
   const [filtroGarantia, setFiltroGarantia] = useState<'todas' | 'em_garantia' | 'expirada'>('todas');
   const [filtroTipoCobranca, setFiltroTipoCobranca] = useState<'todos' | 'pagos' | 'garantia_loja'>('todos');
@@ -42,8 +44,12 @@ export default function RelatoriosPage() {
   const loadData = async () => {
     setLoading(true);
     try {
-      const data = await OSService.getOrdensServico();
+      const [data, dataAvulsas] = await Promise.all([
+        OSService.getOrdensServico(),
+        EstoqueService.getSaidasAvulsas(),
+      ]);
       setOrdens(data);
+      setSaidasAvulsas(dataAvulsas);
     } catch (e) {
       toast.error('Erro ao carregar relatórios.');
     } finally {
@@ -135,7 +141,41 @@ export default function RelatoriosPage() {
     return sum + Number(o.detalhes_terceirizado?.custo_laboratorio || 0);
   }, 0);
 
-  const custoTotal = custoPecasTotal + custoTerceirizadosTotal;
+  // Saídas avulsas (uso interno da loja sem O.S.) filtradas no mesmo período
+  const saidasAvulsasFiltradas = useMemo(() => {
+    return saidasAvulsas.filter((s) => {
+      if (periodo === 'todos') return true;
+      if (!s.data_saida) return true;
+      const d = new Date(s.data_saida);
+      const hoje = new Date();
+
+      if (periodo === 'hoje') return d.toDateString() === hoje.toDateString();
+      if (periodo === 'semana') {
+        const seteDiasAtras = new Date();
+        seteDiasAtras.setDate(hoje.getDate() - 7);
+        return d >= seteDiasAtras;
+      }
+      if (periodo === 'mes') {
+        return d.getMonth() === hoje.getMonth() && d.getFullYear() === hoje.getFullYear();
+      }
+      if (periodo === 'mes_anterior') {
+        const mesPassado = new Date(hoje.getFullYear(), hoje.getMonth() - 1, 1);
+        return d.getMonth() === mesPassado.getMonth() && d.getFullYear() === mesPassado.getFullYear();
+      }
+      if (periodo === 'personalizado' && mesPersonalizado) {
+        const [ano, mes] = mesPersonalizado.split('-').map(Number);
+        return d.getFullYear() === ano && d.getMonth() === mes - 1;
+      }
+      return true;
+    });
+  }, [saidasAvulsas, periodo, mesPersonalizado]);
+
+  const custoUsoInternoTotal = saidasAvulsasFiltradas.reduce(
+    (sum, s) => sum + Number(s.custo_total || 0),
+    0
+  );
+
+  const custoTotal = custoPecasTotal + custoTerceirizadosTotal + custoUsoInternoTotal;
   const lucroLiquido = faturamentoTotal - custoTotal;
   const margemLucro = faturamentoTotal > 0 ? (lucroLiquido / faturamentoTotal) * 100 : 0;
 
@@ -467,7 +507,11 @@ export default function RelatoriosPage() {
           <p className="text-xl sm:text-2xl font-bold text-red-600 mt-1.5 font-mono truncate">
             R$ {custoTotal.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
           </p>
-          <span className="text-[10px] text-slate-400 mt-0.5 block">Peças + Terceirizados</span>
+          <span className="text-[10px] text-slate-400 mt-0.5 block">
+            {custoUsoInternoTotal > 0
+              ? `Peças O.S. + Terceirizados • Uso Loja: R$ ${custoUsoInternoTotal.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}`
+              : 'Peças + Terceirizados + Uso Loja'}
+          </span>
         </div>
 
         <div className="apple-card p-4 sm:p-5 bg-gradient-to-b from-white to-emerald-50/30 border-emerald-200/80">

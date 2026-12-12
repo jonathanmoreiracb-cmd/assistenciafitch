@@ -1,14 +1,17 @@
 import { createClient } from '@/lib/supabase/client';
-import { PecaEstoque, TipoQualidadePeca } from '@/types';
+import { MotivoSaidaAvulsa, PecaEstoque, SaidaAvulsaEstoque, TipoQualidadePeca } from '@/types';
 
 export const MOCK_ESTOQUE_PECAS: PecaEstoque[] = [];
 
 let localEstoque: PecaEstoque[] = [];
+let localSaidasAvulsas: SaidaAvulsaEstoque[] = [];
 
 if (typeof window !== 'undefined') {
   try {
     const saved = localStorage.getItem('fitch_estoque_store');
     if (saved) localEstoque = JSON.parse(saved);
+    const savedSaidas = localStorage.getItem('fitch_saidas_avulsas_store');
+    if (savedSaidas) localSaidasAvulsas = JSON.parse(savedSaidas);
   } catch (e) {
     console.error(e);
   }
@@ -18,6 +21,16 @@ function persistLocalEstoque() {
   if (typeof window !== 'undefined') {
     try {
       localStorage.setItem('fitch_estoque_store', JSON.stringify(localEstoque));
+    } catch (e) {
+      console.error(e);
+    }
+  }
+}
+
+function persistLocalSaidasAvulsas() {
+  if (typeof window !== 'undefined') {
+    try {
+      localStorage.setItem('fitch_saidas_avulsas_store', JSON.stringify(localSaidasAvulsas));
     } catch (e) {
       console.error(e);
     }
@@ -448,5 +461,132 @@ export const EstoqueService = {
 
   async darSaidaEstoque(id: string, quantidadeReduzir: number): Promise<PecaEstoque | null> {
     return this.ajustarQuantidadeEstoque(id, -Math.abs(Number(quantidadeReduzir) || 0));
+  },
+
+  async getSaidasAvulsas(): Promise<SaidaAvulsaEstoque[]> {
+    const supabase = createClient();
+    if (supabase) {
+      try {
+        const { data, error } = await supabase
+          .from('saidas_avulsas_estoque')
+          .select('*')
+          .order('data_saida', { ascending: false });
+
+        if (!error && data) {
+          const dbIds = new Set(data.map((d: any) => d.id));
+          const localOnly = localSaidasAvulsas.filter((l) => !dbIds.has(l.id) && l.id.startsWith('avulsa-'));
+          const mapped = data.map((d: any) => ({
+            ...d,
+            quantidade: Number(d.quantidade) || 1,
+            custo_unitario: Number(d.custo_unitario) || 0,
+            custo_total: Number(d.custo_total ?? (Number(d.quantidade) || 1) * (Number(d.custo_unitario) || 0)),
+          })) as SaidaAvulsaEstoque[];
+
+          localSaidasAvulsas = [...localOnly, ...mapped];
+          persistLocalSaidasAvulsas();
+          return localSaidasAvulsas;
+        }
+      } catch (e) {
+        console.error('[EstoqueService] Erro ao buscar saídas avulsas:', e);
+      }
+    }
+    return localSaidasAvulsas;
+  },
+
+  async registrarSaidaAvulsa(dados: {
+    peca: PecaEstoque;
+    quantidade: number;
+    motivo: MotivoSaidaAvulsa | string;
+    aparelho_referencia?: string;
+    tecnico_nome?: string;
+    observacoes?: string;
+  }): Promise<{ saida: SaidaAvulsaEstoque; salvoNaNuvem: boolean }> {
+    const qtd = Math.max(1, Number(dados.quantidade) || 1);
+    const custoUnit = Number(dados.peca.custo_unitario) || 0;
+    const nowIso = new Date().toISOString();
+
+    // 1. Baixa imediata no estoque
+    await this.darSaidaEstoque(dados.peca.id, qtd);
+
+    const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+    const validPecaId = uuidRegex.test(dados.peca.id) ? dados.peca.id : null;
+
+    const payloadDb = {
+      peca_estoque_id: validPecaId,
+      peca_descricao: dados.peca.descricao,
+      peca_sku: dados.peca.codigo_sku || null,
+      peca_qualidade: dados.peca.tipo_qualidade || null,
+      quantidade: qtd,
+      custo_unitario: custoUnit,
+      motivo: dados.motivo || 'Aparelho da Loja / Vitrine',
+      aparelho_referencia: dados.aparelho_referencia?.trim() || null,
+      tecnico_nome: dados.tecnico_nome?.trim() || null,
+      observacoes: dados.observacoes?.trim() || null,
+      data_saida: nowIso,
+    };
+
+    const supabase = createClient();
+    if (supabase) {
+      try {
+        const { data, error } = await supabase
+          .from('saidas_avulsas_estoque')
+          .insert([payloadDb])
+          .select()
+          .single();
+
+        if (!error && data) {
+          const registro: SaidaAvulsaEstoque = {
+            ...(data as any),
+            quantidade: Number(data.quantidade) || qtd,
+            custo_unitario: Number(data.custo_unitario) || custoUnit,
+            custo_total: Number(data.custo_total ?? qtd * custoUnit),
+          };
+          localSaidasAvulsas.unshift(registro);
+          persistLocalSaidasAvulsas();
+          return { saida: registro, salvoNaNuvem: true };
+        }
+        if (error) {
+          console.warn('[EstoqueService] Falha ao gravar saída avulsa no Supabase (usando fallback local):', error.message);
+        }
+      } catch (e) {
+        console.error('[EstoqueService] Erro ao gravar saída avulsa:', e);
+      }
+    }
+
+    const localRegistro: SaidaAvulsaEstoque = {
+      id: `avulsa-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+      ...payloadDb,
+      custo_total: qtd * custoUnit,
+      created_at: nowIso,
+    };
+    localSaidasAvulsas.unshift(localRegistro);
+    persistLocalSaidasAvulsas();
+    return { saida: localRegistro, salvoNaNuvem: false };
+  },
+
+  async estornarSaidaAvulsa(saida: SaidaAvulsaEstoque): Promise<boolean> {
+    const supabase = createClient();
+    if (supabase && !saida.id.startsWith('avulsa-')) {
+      try {
+        const { error } = await supabase
+          .from('saidas_avulsas_estoque')
+          .delete()
+          .eq('id', saida.id);
+        if (error) {
+          console.error('[EstoqueService] Erro ao estornar saída avulsa no Supabase:', error);
+        }
+      } catch (e) {
+        console.error(e);
+      }
+    }
+
+    // Devolve a peça ao estoque
+    if (saida.peca_estoque_id) {
+      await this.darEntradaEstoque(saida.peca_estoque_id, Number(saida.quantidade) || 1);
+    }
+
+    localSaidasAvulsas = localSaidasAvulsas.filter((s) => s.id !== saida.id);
+    persistLocalSaidasAvulsas();
+    return true;
   },
 };

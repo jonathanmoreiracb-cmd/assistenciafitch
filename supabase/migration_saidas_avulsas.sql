@@ -16,12 +16,21 @@ CREATE TABLE IF NOT EXISTS public.saidas_avulsas_estoque (
   aparelho_referencia TEXT NULL,
   tecnico_nome TEXT NULL,
   observacoes TEXT NULL,
+  status_aprovacao TEXT NOT NULL DEFAULT 'pendente',
+  aprovado_por TEXT NULL,
+  data_aprovacao TIMESTAMPTZ NULL,
   data_saida TIMESTAMPTZ NOT NULL DEFAULT now(),
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
+-- Caso a tabela já tenha sido criada antes, garante as colunas de aprovação
+ALTER TABLE public.saidas_avulsas_estoque ADD COLUMN IF NOT EXISTS status_aprovacao TEXT NOT NULL DEFAULT 'pendente';
+ALTER TABLE public.saidas_avulsas_estoque ADD COLUMN IF NOT EXISTS aprovado_por TEXT NULL;
+ALTER TABLE public.saidas_avulsas_estoque ADD COLUMN IF NOT EXISTS data_aprovacao TIMESTAMPTZ NULL;
+
 CREATE INDEX IF NOT EXISTS idx_saidas_avulsas_data ON public.saidas_avulsas_estoque (data_saida DESC);
 CREATE INDEX IF NOT EXISTS idx_saidas_avulsas_peca ON public.saidas_avulsas_estoque (peca_estoque_id);
+CREATE INDEX IF NOT EXISTS idx_saidas_avulsas_status ON public.saidas_avulsas_estoque (status_aprovacao);
 
 ALTER TABLE public.saidas_avulsas_estoque ENABLE ROW LEVEL SECURITY;
 

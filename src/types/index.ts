@@ -75,6 +75,8 @@ export type MotivoSaidaAvulsa =
   | 'Garantia Interna'
   | 'Quebra / Teste';
 
+export type StatusAprovacaoSaida = 'pendente' | 'aprovado' | 'rejeitado';
+
 export interface SaidaAvulsaEstoque {
   id: string;
   peca_estoque_id?: string | null;
@@ -88,6 +90,9 @@ export interface SaidaAvulsaEstoque {
   aparelho_referencia?: string | null;
   tecnico_nome?: string | null;
   observacoes?: string | null;
+  status_aprovacao?: StatusAprovacaoSaida;
+  aprovado_por?: string | null;
+  data_aprovacao?: string | null;
   data_saida: string;
   created_at?: string;
 }

@@ -170,10 +170,14 @@ export default function RelatoriosPage() {
     });
   }, [saidasAvulsas, periodo, mesPersonalizado]);
 
-  const custoUsoInternoTotal = saidasAvulsasFiltradas.reduce(
-    (sum, s) => sum + Number(s.custo_total || 0),
-    0
+  const saidasAvulsasPendentes = useMemo(
+    () => saidasAvulsas.filter((s) => (s.status_aprovacao || 'pendente') === 'pendente'),
+    [saidasAvulsas]
   );
+
+  const custoUsoInternoTotal = saidasAvulsasFiltradas
+    .filter((s) => s.status_aprovacao === 'aprovado')
+    .reduce((sum, s) => sum + Number(s.custo_total || 0), 0);
 
   const custoTotal = custoPecasTotal + custoTerceirizadosTotal + custoUsoInternoTotal;
   const lucroLiquido = faturamentoTotal - custoTotal;
@@ -483,6 +487,31 @@ export default function RelatoriosPage() {
           </div>
         </div>
       </div>
+
+      {/* BANNER DE BAIXAS AVULSAS PENDENTES DE APROVAÇÃO */}
+      {saidasAvulsasPendentes.length > 0 && (
+        <div className="bg-amber-50 border-2 border-amber-300 p-4 rounded-2xl flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <div className="w-9 h-9 rounded-2xl bg-amber-500 text-white flex items-center justify-center shrink-0 font-black text-sm">
+              {saidasAvulsasPendentes.length}
+            </div>
+            <div>
+              <p className="text-xs sm:text-sm font-extrabold text-amber-950">
+                {saidasAvulsasPendentes.length} baixa(s) de peça para uso da loja aguardando sua aprovação
+              </p>
+              <p className="text-[11px] text-amber-800">
+                O custo só entra no relatório após você aprovar na aba Uso Interno / Loja do Estoque.
+              </p>
+            </div>
+          </div>
+          <button
+            onClick={() => router.push('/estoque?tab=uso_interno')}
+            className="px-4 py-2 rounded-full bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold shadow-xs shrink-0 self-start sm:self-auto"
+          >
+            Aprovar no Estoque →
+          </button>
+        </div>
+      )}
 
       {/* CARDS GERAIS */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">

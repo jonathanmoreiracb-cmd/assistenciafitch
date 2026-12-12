@@ -1,5 +1,11 @@
 import { createClient } from '@/lib/supabase/client';
-import { MotivoSaidaAvulsa, PecaEstoque, SaidaAvulsaEstoque, TipoQualidadePeca } from '@/types';
+import {
+  MotivoSaidaAvulsa,
+  PecaEstoque,
+  SaidaAvulsaEstoque,
+  StatusAprovacaoSaida,
+  TipoQualidadePeca,
+} from '@/types';
 
 export const MOCK_ESTOQUE_PECAS: PecaEstoque[] = [];
 
@@ -480,6 +486,7 @@ export const EstoqueService = {
             quantidade: Number(d.quantidade) || 1,
             custo_unitario: Number(d.custo_unitario) || 0,
             custo_total: Number(d.custo_total ?? (Number(d.quantidade) || 1) * (Number(d.custo_unitario) || 0)),
+            status_aprovacao: (d.status_aprovacao as StatusAprovacaoSaida) || 'pendente',
           })) as SaidaAvulsaEstoque[];
 
           localSaidasAvulsas = [...localOnly, ...mapped];
@@ -497,13 +504,16 @@ export const EstoqueService = {
     peca: PecaEstoque;
     quantidade: number;
     motivo: MotivoSaidaAvulsa | string;
-    aparelho_referencia?: string;
+    aparelho_referencia: string;
     tecnico_nome?: string;
-    observacoes?: string;
+    observacoes: string;
+    status_aprovacao?: StatusAprovacaoSaida;
+    aprovado_por?: string | null;
   }): Promise<{ saida: SaidaAvulsaEstoque; salvoNaNuvem: boolean }> {
     const qtd = Math.max(1, Number(dados.quantidade) || 1);
     const custoUnit = Number(dados.peca.custo_unitario) || 0;
     const nowIso = new Date().toISOString();
+    const statusInicial: StatusAprovacaoSaida = dados.status_aprovacao || 'pendente';
 
     // 1. Baixa imediata no estoque
     await this.darSaidaEstoque(dados.peca.id, qtd);
@@ -511,7 +521,7 @@ export const EstoqueService = {
     const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
     const validPecaId = uuidRegex.test(dados.peca.id) ? dados.peca.id : null;
 
-    const payloadDb = {
+    const payloadDb: any = {
       peca_estoque_id: validPecaId,
       peca_descricao: dados.peca.descricao,
       peca_sku: dados.peca.codigo_sku || null,
@@ -519,20 +529,36 @@ export const EstoqueService = {
       quantidade: qtd,
       custo_unitario: custoUnit,
       motivo: dados.motivo || 'Aparelho da Loja / Vitrine',
-      aparelho_referencia: dados.aparelho_referencia?.trim() || null,
+      aparelho_referencia: dados.aparelho_referencia.trim(),
       tecnico_nome: dados.tecnico_nome?.trim() || null,
-      observacoes: dados.observacoes?.trim() || null,
+      observacoes: dados.observacoes.trim(),
+      status_aprovacao: statusInicial,
+      aprovado_por: statusInicial === 'aprovado' ? (dados.aprovado_por || dados.tecnico_nome || 'Gerente') : null,
+      data_aprovacao: statusInicial === 'aprovado' ? nowIso : null,
       data_saida: nowIso,
     };
 
     const supabase = createClient();
     if (supabase) {
       try {
-        const { data, error } = await supabase
+        let { data, error } = await supabase
           .from('saidas_avulsas_estoque')
           .insert([payloadDb])
           .select()
           .single();
+
+        // Fallback se as colunas de aprovação ainda não existirem no Supabase
+        if (error && (String(error.message || '').includes('column') || error.code === '42703' || error.code === 'PGRST204')) {
+          const payloadSemAprov = { ...payloadDb };
+          delete payloadSemAprov.status_aprovacao;
+          delete payloadSemAprov.aprovado_por;
+          delete payloadSemAprov.data_aprovacao;
+          ({ data, error } = await supabase
+            .from('saidas_avulsas_estoque')
+            .insert([payloadSemAprov])
+            .select()
+            .single());
+        }
 
         if (!error && data) {
           const registro: SaidaAvulsaEstoque = {
@@ -540,6 +566,7 @@ export const EstoqueService = {
             quantidade: Number(data.quantidade) || qtd,
             custo_unitario: Number(data.custo_unitario) || custoUnit,
             custo_total: Number(data.custo_total ?? qtd * custoUnit),
+            status_aprovacao: (data.status_aprovacao as StatusAprovacaoSaida) || statusInicial,
           };
           localSaidasAvulsas.unshift(registro);
           persistLocalSaidasAvulsas();
@@ -564,6 +591,95 @@ export const EstoqueService = {
     return { saida: localRegistro, salvoNaNuvem: false };
   },
 
+  async aprovarSaidaAvulsa(id: string, gerenteNome: string): Promise<SaidaAvulsaEstoque | null> {
+    const nowIso = new Date().toISOString();
+    const supabase = createClient();
+    if (supabase && !id.startsWith('avulsa-')) {
+      try {
+        const { data, error } = await supabase
+          .from('saidas_avulsas_estoque')
+          .update({
+            status_aprovacao: 'aprovado',
+            aprovado_por: gerenteNome,
+            data_aprovacao: nowIso,
+          })
+          .eq('id', id)
+          .select()
+          .single();
+
+        if (!error && data) {
+          const updated: SaidaAvulsaEstoque = {
+            ...(data as any),
+            quantidade: Number(data.quantidade) || 1,
+            custo_unitario: Number(data.custo_unitario) || 0,
+            custo_total: Number(data.custo_total ?? 0),
+            status_aprovacao: 'aprovado',
+          };
+          const idx = localSaidasAvulsas.findIndex((s) => s.id === id);
+          if (idx !== -1) localSaidasAvulsas[idx] = updated;
+          persistLocalSaidasAvulsas();
+          return updated;
+        }
+        if (error) {
+          console.error('[EstoqueService] Erro ao aprovar saída avulsa:', error);
+        }
+      } catch (e) {
+        console.error(e);
+      }
+    }
+
+    const idx = localSaidasAvulsas.findIndex((s) => s.id === id);
+    if (idx !== -1) {
+      localSaidasAvulsas[idx] = {
+        ...localSaidasAvulsas[idx],
+        status_aprovacao: 'aprovado',
+        aprovado_por: gerenteNome,
+        data_aprovacao: nowIso,
+      };
+      persistLocalSaidasAvulsas();
+      return localSaidasAvulsas[idx];
+    }
+    return null;
+  },
+
+  async rejeitarSaidaAvulsa(saida: SaidaAvulsaEstoque, gerenteNome: string): Promise<SaidaAvulsaEstoque | null> {
+    const nowIso = new Date().toISOString();
+    const supabase = createClient();
+    if (supabase && !saida.id.startsWith('avulsa-')) {
+      try {
+        const { error } = await supabase
+          .from('saidas_avulsas_estoque')
+          .update({
+            status_aprovacao: 'rejeitado',
+            aprovado_por: gerenteNome,
+            data_aprovacao: nowIso,
+          })
+          .eq('id', saida.id);
+        if (error) {
+          console.error('[EstoqueService] Erro ao rejeitar saída avulsa:', error);
+        }
+      } catch (e) {
+        console.error(e);
+      }
+    }
+
+    // Devolve a peça ao estoque ao rejeitar
+    if (saida.peca_estoque_id) {
+      await this.darEntradaEstoque(saida.peca_estoque_id, Number(saida.quantidade) || 1);
+    }
+
+    const updated: SaidaAvulsaEstoque = {
+      ...saida,
+      status_aprovacao: 'rejeitado',
+      aprovado_por: gerenteNome,
+      data_aprovacao: nowIso,
+    };
+    const idx = localSaidasAvulsas.findIndex((s) => s.id === saida.id);
+    if (idx !== -1) localSaidasAvulsas[idx] = updated;
+    persistLocalSaidasAvulsas();
+    return updated;
+  },
+
   async estornarSaidaAvulsa(saida: SaidaAvulsaEstoque): Promise<boolean> {
     const supabase = createClient();
     if (supabase && !saida.id.startsWith('avulsa-')) {
@@ -580,8 +696,8 @@ export const EstoqueService = {
       }
     }
 
-    // Devolve a peça ao estoque
-    if (saida.peca_estoque_id) {
+    // Devolve a peça ao estoque somente se ainda não tinha sido rejeitada
+    if (saida.peca_estoque_id && saida.status_aprovacao !== 'rejeitado') {
       await this.darEntradaEstoque(saida.peca_estoque_id, Number(saida.quantidade) || 1);
     }
 

@@ -20,6 +20,8 @@ import {
   Minus,
   Zap,
   RotateCcw,
+  CheckCircle2,
+  XCircle,
 } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { EstoqueService } from '@/lib/services/estoque-service';
@@ -72,6 +74,7 @@ export default function EstoquePage() {
   // Tab State: Inventário vs Uso Interno vs Histórico de Saídas O.S.
   const [activeMainTab, setActiveMainTab] = useState<'inventario' | 'uso_interno' | 'saidas'>('inventario');
   const [searchUsoInterno, setSearchUsoInterno] = useState('');
+  const [filtroStatusUsoInterno, setFiltroStatusUsoInterno] = useState<'todos' | 'pendente' | 'aprovado' | 'rejeitado'>('todos');
 
   // Search & Filter State
   const [searchQuery, setSearchQuery] = useState('');
@@ -115,6 +118,7 @@ export default function EstoquePage() {
   const [baixaRapidaQtd, setBaixaRapidaQtd] = useState(1);
   const [baixaRapidaMotivo, setBaixaRapidaMotivo] = useState<MotivoSaidaAvulsa>('Aparelho da Loja / Vitrine');
   const [baixaRapidaAparelho, setBaixaRapidaAparelho] = useState('');
+  const [baixaRapidaObs, setBaixaRapidaObs] = useState('');
   const [baixaRapidaSubmitting, setBaixaRapidaSubmitting] = useState(false);
 
   const loadData = async () => {
@@ -137,6 +141,12 @@ export default function EstoquePage() {
 
   useEffect(() => {
     loadData();
+    if (typeof window !== 'undefined') {
+      const params = new URLSearchParams(window.location.search);
+      if (params.get('tab') === 'uso_interno') {
+        setActiveMainTab('uso_interno');
+      }
+    }
     const handleAuth = () => setCurrentUser(AuthService.getCurrentUser());
     window.addEventListener('fitch_auth_changed', handleAuth);
     return () => window.removeEventListener('fitch_auth_changed', handleAuth);
@@ -287,6 +297,7 @@ export default function EstoquePage() {
     setBaixaRapidaQtd(1);
     setBaixaRapidaMotivo('Aparelho da Loja / Vitrine');
     setBaixaRapidaAparelho('');
+    setBaixaRapidaObs('');
   };
 
   const handleConfirmarBaixaRapida = async () => {
@@ -299,7 +310,16 @@ export default function EstoquePage() {
       toast.error('Quantidade maior do que o disponível em estoque.');
       return;
     }
+    if (!baixaRapidaAparelho.trim()) {
+      toast.error('Informe o aparelho / modelo e IMEI (obrigatório).');
+      return;
+    }
+    if (!baixaRapidaObs.trim()) {
+      toast.error('Descreva o serviço / motivo detalhado (obrigatório).');
+      return;
+    }
 
+    const ehGerente = currentUser?.cargo === 'gerente';
     setBaixaRapidaSubmitting(true);
     try {
       const { salvoNaNuvem } = await EstoqueService.registrarSaidaAvulsa({
@@ -307,13 +327,18 @@ export default function EstoquePage() {
         quantidade: baixaRapidaQtd,
         motivo: baixaRapidaMotivo,
         aparelho_referencia: baixaRapidaAparelho,
+        observacoes: baixaRapidaObs,
         tecnico_nome: currentUser?.nome || 'Técnico',
+        status_aprovacao: ehGerente ? 'aprovado' : 'pendente',
+        aprovado_por: ehGerente ? currentUser?.nome || 'Gerente' : null,
       });
-      toast.success(
-        salvoNaNuvem
-          ? `⚡ Baixa de -${baixaRapidaQtd} un registrada! Estoque e custo da loja atualizados.`
-          : `⚡ Baixa de -${baixaRapidaQtd} un aplicada no estoque! (Histórico salvo localmente até rodar o SQL no Supabase)`
-      );
+      if (!salvoNaNuvem) {
+        toast.warning(`⚡ Baixa de -${baixaRapidaQtd} un aplicada! (Salvo localmente até rodar o SQL no Supabase)`);
+      } else if (ehGerente) {
+        toast.success(`⚡ Baixa de -${baixaRapidaQtd} un aprovada e contabilizada nos relatórios!`);
+      } else {
+        toast.success(`⏳ Baixa de -${baixaRapidaQtd} un enviada para aprovação do gerente!`);
+      }
       setBaixaRapidaItem(null);
       loadData();
     } catch (e) {
@@ -323,8 +348,31 @@ export default function EstoquePage() {
     }
   };
 
+  const handleAprovarSaidaAvulsa = async (saida: SaidaAvulsaEstoque) => {
+    try {
+      await EstoqueService.aprovarSaidaAvulsa(saida.id, currentUser?.nome || 'Gerente');
+      toast.success(`✅ Baixa de "${saida.peca_descricao}" aprovada e lançada nos custos!`);
+      loadData();
+    } catch (e) {
+      toast.error('Erro ao aprovar baixa.');
+    }
+  };
+
+  const handleRejeitarSaidaAvulsa = async (saida: SaidaAvulsaEstoque) => {
+    if (!confirm(`Rejeitar a baixa de ${saida.quantidade}x "${saida.peca_descricao}" feita por ${saida.tecnico_nome || 'técnico'}? A peça será devolvida ao estoque.`)) {
+      return;
+    }
+    try {
+      await EstoqueService.rejeitarSaidaAvulsa(saida, currentUser?.nome || 'Gerente');
+      toast.success('Baixa rejeitada e peça devolvida ao estoque.');
+      loadData();
+    } catch (e) {
+      toast.error('Erro ao rejeitar baixa.');
+    }
+  };
+
   const handleEstornarSaidaAvulsa = async (saida: SaidaAvulsaEstoque) => {
-    if (!confirm(`Deseja estornar a saída de ${saida.quantidade}x "${saida.peca_descricao}" e devolver ao estoque?`)) {
+    if (!confirm(`Deseja estornar e excluir a saída de ${saida.quantidade}x "${saida.peca_descricao}"?`)) {
       return;
     }
     try {
@@ -336,7 +384,14 @@ export default function EstoquePage() {
     }
   };
 
+  const pendentesAprovacao = saidasAvulsas.filter((s) => (s.status_aprovacao || 'pendente') === 'pendente');
+  const aprovadasUsoInterno = saidasAvulsas.filter((s) => s.status_aprovacao === 'aprovado');
+
   const saidasAvulsasFiltradas = saidasAvulsas.filter((s) => {
+    const statusItem = s.status_aprovacao || 'pendente';
+    if (filtroStatusUsoInterno !== 'todos' && statusItem !== filtroStatusUsoInterno) {
+      return false;
+    }
     if (!searchUsoInterno.trim()) return true;
     const q = searchUsoInterno.toLowerCase().trim();
     return (
@@ -344,6 +399,7 @@ export default function EstoquePage() {
       (s.peca_sku || '').toLowerCase().includes(q) ||
       (s.motivo || '').toLowerCase().includes(q) ||
       (s.aparelho_referencia || '').toLowerCase().includes(q) ||
+      (s.observacoes || '').toLowerCase().includes(q) ||
       (s.tecnico_nome || '').toLowerCase().includes(q)
     );
   });
@@ -499,6 +555,11 @@ export default function EstoquePage() {
         >
           <Zap className="w-4 h-4 text-amber-500" />
           Uso Interno / Loja ({saidasAvulsas.length})
+          {pendentesAprovacao.length > 0 && (
+            <span className="ml-0.5 bg-red-500 text-white text-[10px] font-black px-2 py-0.2 rounded-full animate-pulse">
+              {pendentesAprovacao.length} pendente{pendentesAprovacao.length > 1 ? 's' : ''}
+            </span>
+          )}
         </button>
         <button
           onClick={() => setActiveMainTab('saidas')}
@@ -512,6 +573,34 @@ export default function EstoquePage() {
           Histórico de Saídas O.S. ({todasSaidasPecas.length})
         </button>
       </div>
+
+      {/* BANNER DE PENDÊNCIAS PARA O GERENTE APROVAR */}
+      {currentUser?.cargo === 'gerente' && pendentesAprovacao.length > 0 && activeMainTab !== 'uso_interno' && (
+        <div className="bg-amber-50 border-2 border-amber-300 p-4 rounded-2xl flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <div className="w-9 h-9 rounded-2xl bg-amber-500 text-white flex items-center justify-center shrink-0 font-black text-sm">
+              {pendentesAprovacao.length}
+            </div>
+            <div>
+              <p className="text-xs sm:text-sm font-extrabold text-amber-950">
+                {pendentesAprovacao.length} baixa(s) de peça para uso da loja aguardando sua aprovação
+              </p>
+              <p className="text-[11px] text-amber-800">
+                Revise as peças utilizadas pelo técnico para confirmar ou rejeitar (devolvendo ao estoque).
+              </p>
+            </div>
+          </div>
+          <button
+            onClick={() => {
+              setActiveMainTab('uso_interno');
+              setFiltroStatusUsoInterno('pendente');
+            }}
+            className="px-4 py-2 rounded-full bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold shadow-xs shrink-0 self-start sm:self-auto"
+          >
+            Revisar e Aprovar →
+          </button>
+        </div>
+      )}
 
       {activeMainTab === 'inventario' ? (
         <>
@@ -910,59 +999,99 @@ export default function EstoquePage() {
     /* SEÇÃO: SAÍDAS AVULSAS / USO INTERNO DA LOJA (SEM O.S.) */
     <div className="space-y-5">
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-4">
-        <div className="apple-card p-4 sm:p-5">
-          <span className="text-[11px] sm:text-xs font-semibold text-slate-500 block">
-            Peças Usadas na Loja (sem O.S.)
+        <div className="apple-card p-4 sm:p-5 border-amber-200/80 bg-amber-50/30">
+          <span className="text-[11px] sm:text-xs font-semibold text-amber-800 block">
+            Aguardando Aprovação do Gerente
           </span>
           <p className="text-2xl sm:text-3xl font-black text-amber-600 mt-1 font-mono">
-            {saidasAvulsas.reduce((acc, s) => acc + Number(s.quantidade || 1), 0)}{' '}
+            {pendentesAprovacao.length}{' '}
+            <span className="text-sm font-normal text-amber-700">baixa(s)</span>
+          </p>
+          <span className="text-[10px] text-amber-700">
+            {currentUser?.cargo === 'gerente'
+              ? 'Clique em Aprovar ou Rejeitar na tabela abaixo'
+              : 'Enviadas ao gerente para conferência'}
+          </span>
+        </div>
+
+        <div className="apple-card p-4 sm:p-5">
+          <span className="text-[11px] sm:text-xs font-semibold text-slate-500 block">
+            Peças Aprovadas (Uso Loja)
+          </span>
+          <p className="text-2xl sm:text-3xl font-black text-emerald-600 mt-1 font-mono">
+            {aprovadasUsoInterno.reduce((acc, s) => acc + Number(s.quantidade || 1), 0)}{' '}
             <span className="text-sm font-normal text-slate-500">un</span>
           </p>
           <span className="text-[10px] text-slate-400">
-            Total de baixas rápidas registradas
+            Baixas já conferidas pela gerência
           </span>
         </div>
 
-        <div className="apple-card p-4 sm:p-5">
-          <span className="text-[11px] sm:text-xs font-semibold text-slate-500 block">
-            Custo Total (Uso Interno Loja)
-          </span>
-          <p className="text-2xl sm:text-3xl font-black text-red-600 mt-1 font-mono">
-            R$ {saidasAvulsas.reduce((acc, s) => acc + Number(s.custo_total || 0), 0).toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
-          </p>
-          <span className="text-[10px] text-slate-400">
-            Contabilizado automaticamente nos Relatórios
-          </span>
-        </div>
-
-        <div className="apple-card p-4 sm:p-5 bg-amber-50/50 border-amber-200/80 flex flex-col justify-between">
-          <div>
-            <span className="text-[11px] sm:text-xs font-bold text-amber-900 block">
-              ⚡ Como dar baixa rápida
+        {currentUser?.cargo === 'gerente' ? (
+          <div className="apple-card p-4 sm:p-5">
+            <span className="text-[11px] sm:text-xs font-semibold text-slate-500 block">
+              Custo Aprovado (Uso Interno Loja)
             </span>
-            <p className="text-[11px] text-amber-800/90 mt-1">
-              Na aba <strong>Itens em Estoque</strong>, clique em <strong>− Usar Loja</strong> na peça desejada para descontar em 2 cliques sem abrir O.S.
+            <p className="text-2xl sm:text-3xl font-black text-red-600 mt-1 font-mono">
+              R$ {aprovadasUsoInterno.reduce((acc, s) => acc + Number(s.custo_total || 0), 0).toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
             </p>
+            <span className="text-[10px] text-slate-400">
+              Contabilizado nos Relatórios Financeiros
+            </span>
           </div>
-          <button
-            onClick={() => setActiveMainTab('inventario')}
-            className="mt-2 self-start px-3 py-1 rounded-full bg-amber-500 hover:bg-amber-600 text-white text-[11px] font-bold"
-          >
-            Ir para Estoque
-          </button>
-        </div>
+        ) : (
+          <div className="apple-card p-4 sm:p-5 bg-slate-50 border-slate-200/80 flex flex-col justify-between">
+            <div>
+              <span className="text-[11px] sm:text-xs font-bold text-slate-900 block">
+                ⚡ Como dar baixa rápida
+              </span>
+              <p className="text-[11px] text-slate-600 mt-1">
+                Na aba <strong>Itens em Estoque</strong>, clique em <strong>− Usar Loja</strong>, preencha os dados obrigatórios e envie para aprovação do gerente.
+              </p>
+            </div>
+            <button
+              onClick={() => setActiveMainTab('inventario')}
+              className="mt-2 self-start px-3 py-1 rounded-full bg-amber-500 hover:bg-amber-600 text-white text-[11px] font-bold"
+            >
+              Ir para Estoque
+            </button>
+          </div>
+        )}
       </div>
 
       <div className="apple-card p-4 sm:p-5 space-y-4">
-        <div className="relative w-full sm:w-96">
-          <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-          <input
-            type="text"
-            placeholder="Buscar por peça, motivo, aparelho/IMEI ou técnico..."
-            value={searchUsoInterno}
-            onChange={(e) => setSearchUsoInterno(e.target.value)}
-            className="w-full bg-slate-100/80 border border-slate-200/80 rounded-full pl-9 pr-3.5 py-2 text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-amber-500/30"
-          />
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="relative w-full sm:w-96">
+            <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              placeholder="Buscar por peça, motivo, aparelho/IMEI, obs ou técnico..."
+              value={searchUsoInterno}
+              onChange={(e) => setSearchUsoInterno(e.target.value)}
+              className="w-full bg-slate-100/80 border border-slate-200/80 rounded-full pl-9 pr-3.5 py-2 text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-amber-500/30"
+            />
+          </div>
+
+          <div className="flex items-center gap-1 bg-slate-100/80 p-1 rounded-full text-[11px] font-bold self-start sm:self-auto">
+            {([
+              { id: 'todos', label: `Todos (${saidasAvulsas.length})` },
+              { id: 'pendente', label: `⏳ Pendentes (${pendentesAprovacao.length})` },
+              { id: 'aprovado', label: `✅ Aprovados (${aprovadasUsoInterno.length})` },
+              { id: 'rejeitado', label: `❌ Rejeitados (${saidasAvulsas.filter((s) => s.status_aprovacao === 'rejeitado').length})` },
+            ] as const).map((f) => (
+              <button
+                key={f.id}
+                onClick={() => setFiltroStatusUsoInterno(f.id)}
+                className={`px-3 py-1.5 rounded-full transition-all whitespace-nowrap ${
+                  filtroStatusUsoInterno === f.id
+                    ? 'bg-white text-slate-900 shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                {f.label}
+              </button>
+            ))}
+          </div>
         </div>
 
         <div className="overflow-x-auto">
@@ -970,66 +1099,142 @@ export default function EstoquePage() {
             <thead>
               <tr className="border-b border-slate-200 text-slate-400 font-semibold uppercase text-[10px] bg-slate-50/50">
                 <th className="py-2.5 px-3">Data</th>
-                <th className="py-2.5 px-3">Peça</th>
-                <th className="py-2.5 px-3">Motivo</th>
-                <th className="py-2.5 px-3">Aparelho / IMEI</th>
+                <th className="py-2.5 px-3">Peça / Qtd</th>
+                <th className="py-2.5 px-3">Motivo / Aparelho</th>
+                <th className="py-2.5 px-3">Serviço / Observação</th>
                 <th className="py-2.5 px-3">Técnico</th>
-                <th className="py-2.5 px-3 text-center">Qtd</th>
-                <th className="py-2.5 px-3 text-right">Custo Total</th>
-                <th className="py-2.5 px-3 text-right">Ação</th>
+                <th className="py-2.5 px-3 text-center">Status</th>
+                {currentUser?.cargo === 'gerente' && (
+                  <th className="py-2.5 px-3 text-right">Custo</th>
+                )}
+                {currentUser?.cargo === 'gerente' && (
+                  <th className="py-2.5 px-3 text-right">Aprovação</th>
+                )}
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
               {saidasAvulsasFiltradas.length === 0 ? (
                 <tr>
-                  <td colSpan={8} className="py-8 text-center text-slate-400">
-                    Nenhuma saída avulsa de uso interno registrada ainda.
+                  <td colSpan={currentUser?.cargo === 'gerente' ? 8 : 6} className="py-8 text-center text-slate-400">
+                    Nenhuma saída avulsa encontrada para este filtro.
                   </td>
                 </tr>
               ) : (
-                saidasAvulsasFiltradas.map((s) => (
-                  <tr key={s.id} className="hover:bg-slate-50 transition-colors">
-                    <td className="py-3 px-3 font-mono text-slate-600 whitespace-nowrap">
-                      {new Date(s.data_saida).toLocaleDateString('pt-BR', {
-                        day: '2-digit',
-                        month: '2-digit',
-                        year: 'numeric',
-                      })}
-                    </td>
-                    <td className="py-3 px-3">
-                      <div className="font-bold text-slate-900">{s.peca_descricao}</div>
-                      {s.peca_sku && (
-                        <div className="text-[10px] font-mono text-slate-400">{s.peca_sku}</div>
+                saidasAvulsasFiltradas.map((s) => {
+                  const statusItem = s.status_aprovacao || 'pendente';
+                  return (
+                    <tr
+                      key={s.id}
+                      className={`transition-colors ${
+                        statusItem === 'pendente'
+                          ? 'bg-amber-50/40 hover:bg-amber-50/70'
+                          : 'hover:bg-slate-50'
+                      }`}
+                    >
+                      <td className="py-3 px-3 font-mono text-slate-600 whitespace-nowrap">
+                        {new Date(s.data_saida).toLocaleDateString('pt-BR', {
+                          day: '2-digit',
+                          month: '2-digit',
+                          year: 'numeric',
+                        })}
+                      </td>
+                      <td className="py-3 px-3">
+                        <div className="font-bold text-slate-900">
+                          {s.quantidade}x {s.peca_descricao}
+                        </div>
+                        {s.peca_sku && (
+                          <div className="text-[10px] font-mono text-slate-400">{s.peca_sku}</div>
+                        )}
+                      </td>
+                      <td className="py-3 px-3">
+                        <span className="bg-amber-100 text-amber-900 border border-amber-200 text-[10px] font-bold px-2 py-0.5 rounded-full whitespace-nowrap inline-block mb-1">
+                          {s.motivo}
+                        </span>
+                        <div className="text-[11px] font-semibold text-slate-800">
+                          📱 {s.aparelho_referencia || '—'}
+                        </div>
+                      </td>
+                      <td className="py-3 px-3 text-[11px] text-slate-700 max-w-[220px]">
+                        {s.observacoes || <span className="text-slate-400">—</span>}
+                      </td>
+                      <td className="py-3 px-3 font-semibold text-slate-700 whitespace-nowrap">
+                        {s.tecnico_nome || '—'}
+                      </td>
+                      <td className="py-3 px-3 text-center whitespace-nowrap">
+                        {statusItem === 'pendente' && (
+                          <span className="bg-amber-100 text-amber-900 border border-amber-300 text-[10px] font-extrabold px-2.5 py-0.5 rounded-full inline-block">
+                            ⏳ Aguardando Gerente
+                          </span>
+                        )}
+                        {statusItem === 'aprovado' && (
+                          <div>
+                            <span className="bg-emerald-100 text-emerald-800 border border-emerald-200 text-[10px] font-extrabold px-2.5 py-0.5 rounded-full inline-block">
+                              ✅ Aprovado
+                            </span>
+                            {s.aprovado_por && (
+                              <span className="block text-[9px] text-slate-400 mt-0.5">
+                                por {s.aprovado_por}
+                              </span>
+                            )}
+                          </div>
+                        )}
+                        {statusItem === 'rejeitado' && (
+                          <div>
+                            <span className="bg-red-100 text-red-700 border border-red-200 text-[10px] font-extrabold px-2.5 py-0.5 rounded-full inline-block">
+                              ❌ Rejeitado
+                            </span>
+                            {s.aprovado_por && (
+                              <span className="block text-[9px] text-slate-400 mt-0.5">
+                                por {s.aprovado_por}
+                              </span>
+                            )}
+                          </div>
+                        )}
+                      </td>
+                      {currentUser?.cargo === 'gerente' && (
+                        <td className="py-3 px-3 text-right font-mono font-bold text-red-600 whitespace-nowrap">
+                          {statusItem === 'rejeitado' ? (
+                            <span className="line-through text-slate-400">
+                              R$ {Number(s.custo_total || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
+                            </span>
+                          ) : (
+                            <>R$ {Number(s.custo_total || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2 })}</>
+                          )}
+                        </td>
                       )}
-                    </td>
-                    <td className="py-3 px-3">
-                      <span className="bg-amber-100 text-amber-900 border border-amber-200 text-[10px] font-bold px-2.5 py-0.5 rounded-full whitespace-nowrap">
-                        {s.motivo}
-                      </span>
-                    </td>
-                    <td className="py-3 px-3 text-slate-700 font-medium">
-                      {s.aparelho_referencia || <span className="text-slate-400">—</span>}
-                    </td>
-                    <td className="py-3 px-3 text-slate-600">
-                      {s.tecnico_nome || '—'}
-                    </td>
-                    <td className="py-3 px-3 text-center font-mono font-bold text-slate-900">
-                      {s.quantidade} un
-                    </td>
-                    <td className="py-3 px-3 text-right font-mono font-bold text-red-600 whitespace-nowrap">
-                      R$ {Number(s.custo_total || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
-                    </td>
-                    <td className="py-3 px-3 text-right">
-                      <button
-                        onClick={() => handleEstornarSaidaAvulsa(s)}
-                        className="px-2.5 py-1 rounded-full text-[10px] font-bold text-slate-600 hover:text-red-600 hover:bg-red-50 border border-slate-200 inline-flex items-center gap-1 transition-colors"
-                        title="Desfazer baixa e devolver peça ao estoque"
-                      >
-                        <RotateCcw className="w-3 h-3" /> Estornar
-                      </button>
-                    </td>
-                  </tr>
-                ))
+                      {currentUser?.cargo === 'gerente' && (
+                        <td className="py-3 px-3 text-right whitespace-nowrap">
+                          {statusItem === 'pendente' ? (
+                            <div className="flex items-center justify-end gap-1.5">
+                              <button
+                                onClick={() => handleAprovarSaidaAvulsa(s)}
+                                className="px-2.5 py-1 rounded-full text-[10px] font-bold bg-emerald-600 hover:bg-emerald-700 text-white inline-flex items-center gap-1 shadow-2xs"
+                                title="Aprovar baixa e lançar no custo do mês"
+                              >
+                                <CheckCircle2 className="w-3 h-3" /> Aprovar
+                              </button>
+                              <button
+                                onClick={() => handleRejeitarSaidaAvulsa(s)}
+                                className="px-2.5 py-1 rounded-full text-[10px] font-bold bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 inline-flex items-center gap-1"
+                                title="Rejeitar baixa e devolver a peça ao estoque"
+                              >
+                                <XCircle className="w-3 h-3" /> Rejeitar
+                              </button>
+                            </div>
+                          ) : (
+                            <button
+                              onClick={() => handleEstornarSaidaAvulsa(s)}
+                              className="px-2.5 py-1 rounded-full text-[10px] font-bold text-slate-500 hover:text-red-600 hover:bg-red-50 border border-slate-200 inline-flex items-center gap-1 transition-colors"
+                              title="Excluir registro e devolver peça ao estoque"
+                            >
+                              <RotateCcw className="w-3 h-3" /> Estornar
+                            </button>
+                          )}
+                        </td>
+                      )}
+                    </tr>
+                  );
+                })
               )}
             </tbody>
           </table>
@@ -1601,15 +1806,20 @@ export default function EstoquePage() {
               </span>
               <p className="font-bold text-slate-900 text-xs">{baixaRapidaItem.descricao}</p>
               <p className="text-[11px] text-slate-600">
-                Disponível: <strong className="text-slate-900">{baixaRapidaItem.quantidade_estoque} un</strong> • Custo Unit.:{' '}
-                <strong className="text-red-700">R$ {Number(baixaRapidaItem.custo_unitario || 0).toFixed(2)}</strong>
+                Disponível: <strong className="text-slate-900">{baixaRapidaItem.quantidade_estoque} un</strong>
+                {currentUser?.cargo === 'gerente' && (
+                  <>
+                    {' '}• Custo Unit.:{' '}
+                    <strong className="text-red-700">R$ {Number(baixaRapidaItem.custo_unitario || 0).toFixed(2)}</strong>
+                  </>
+                )}
               </p>
             </div>
 
             <div className="space-y-3 text-xs">
               <div>
                 <label className="block text-slate-700 font-bold mb-1.5">
-                  Motivo do Uso (1 clique) *
+                  Motivo do Uso *
                 </label>
                 <div className="grid grid-cols-2 gap-2">
                   {MOTIVOS_SAIDA_AVULSA.map((m) => (
@@ -1631,7 +1841,7 @@ export default function EstoquePage() {
 
               <div className="grid grid-cols-3 gap-3 items-end">
                 <div>
-                  <label className="block text-slate-700 font-bold mb-1">Quantidade</label>
+                  <label className="block text-slate-700 font-bold mb-1">Quantidade *</label>
                   <div className="flex items-center gap-1">
                     <button
                       type="button"
@@ -1659,24 +1869,45 @@ export default function EstoquePage() {
 
                 <div className="col-span-2">
                   <label className="block text-slate-700 font-bold mb-1">
-                    Aparelho / IMEI <span className="font-normal text-slate-400">(opcional)</span>
+                    Aparelho / Modelo e IMEI <span className="text-red-500">*</span>
                   </label>
                   <input
                     type="text"
+                    required
                     value={baixaRapidaAparelho}
                     onChange={(e) => setBaixaRapidaAparelho(e.target.value)}
-                    placeholder="Ex: iPhone 13 128GB vitrine"
+                    placeholder="Ex: iPhone 13 128GB • IMEI 3592..."
                     className="w-full bg-slate-100/80 border border-slate-200/80 rounded-full px-3.5 py-2 text-xs text-slate-900 focus:outline-none focus:bg-white focus:ring-2 focus:ring-amber-500/30"
                   />
                 </div>
               </div>
 
-              <div className="bg-slate-50 border border-slate-200/80 p-3 rounded-2xl flex items-center justify-between text-[11px]">
-                <span className="text-slate-600 font-semibold">Custo contabilizado no mês:</span>
-                <span className="font-mono font-black text-red-600 text-sm">
-                  R$ {(Number(baixaRapidaItem.custo_unitario || 0) * baixaRapidaQtd).toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
-                </span>
+              <div>
+                <label className="block text-slate-700 font-bold mb-1">
+                  Serviço realizado / Observação <span className="text-red-500">*</span>
+                </label>
+                <textarea
+                  rows={2}
+                  required
+                  value={baixaRapidaObs}
+                  onChange={(e) => setBaixaRapidaObs(e.target.value)}
+                  placeholder="Ex: Troca de bateria (saúde 76%) para colocar aparelho na vitrine"
+                  className="w-full bg-slate-100/80 border border-slate-200/80 rounded-2xl px-3.5 py-2 text-xs text-slate-900 focus:outline-none focus:bg-white focus:ring-2 focus:ring-amber-500/30 resize-none"
+                />
               </div>
+
+              {currentUser?.cargo === 'gerente' ? (
+                <div className="bg-slate-50 border border-slate-200/80 p-3 rounded-2xl flex items-center justify-between text-[11px]">
+                  <span className="text-slate-600 font-semibold">Custo contabilizado (aprovação automática):</span>
+                  <span className="font-mono font-black text-red-600 text-sm">
+                    R$ {(Number(baixaRapidaItem.custo_unitario || 0) * baixaRapidaQtd).toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
+                  </span>
+                </div>
+              ) : (
+                <div className="bg-blue-50 border border-blue-200/80 p-3 rounded-2xl text-[11px] text-blue-900">
+                  ⏳ Após confirmar, a baixa será enviada automaticamente para o <strong>Gerente aprovar</strong>.
+                </div>
+              )}
             </div>
 
             <div className="flex justify-end gap-2 pt-3 border-t border-slate-100">
@@ -1689,12 +1920,16 @@ export default function EstoquePage() {
               </button>
               <button
                 type="button"
-                disabled={baixaRapidaSubmitting}
+                disabled={baixaRapidaSubmitting || !baixaRapidaAparelho.trim() || !baixaRapidaObs.trim()}
                 onClick={handleConfirmarBaixaRapida}
                 className="px-5 py-2 text-xs font-bold bg-amber-500 hover:bg-amber-600 disabled:opacity-50 text-white rounded-full shadow-sm inline-flex items-center gap-1.5"
               >
                 <Zap className="w-3.5 h-3.5" />
-                {baixaRapidaSubmitting ? 'Salvando...' : `Confirmar Baixa (−${baixaRapidaQtd} un)`}
+                {baixaRapidaSubmitting
+                  ? 'Enviando...'
+                  : currentUser?.cargo === 'gerente'
+                  ? `Confirmar Baixa (−${baixaRapidaQtd} un)`
+                  : `Enviar para Aprovação (−${baixaRapidaQtd} un)`}
               </button>
             </div>
           </div>

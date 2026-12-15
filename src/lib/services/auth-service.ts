@@ -112,6 +112,16 @@ export const MARIA_EDUARDA_DEFAULT: Usuario = {
   percentual_comissao: 5.0,
 };
 
+export const EVELIN_DEFAULT: Usuario = {
+  id: 'ffffffff-ffff-ffff-ffff-ffffffffffff',
+  nome: 'Evelin',
+  email: 'evelin@fitch.com',
+  senha: 'FITCH123',
+  cargo: 'vendedor',
+  meta_mensal_os: 10,
+  percentual_comissao: 5.0,
+};
+
 export const HENRIKE_DEFAULT: Usuario = {
   id: 'cccccccc-cccc-cccc-cccc-cccccccccccc',
   nome: 'Henrike',
@@ -133,6 +143,7 @@ export const INITIAL_USUARIOS: Usuario[] = [
   LARISSA_DEFAULT,
   JULIANA_DEFAULT,
   MARIA_EDUARDA_DEFAULT,
+  EVELIN_DEFAULT,
   HENRIKE_DEFAULT,
 ];
 
@@ -162,6 +173,7 @@ function syncEssentialUsers() {
     LARISSA_DEFAULT,
     JULIANA_DEFAULT,
     MARIA_EDUARDA_DEFAULT,
+    EVELIN_DEFAULT,
     HENRIKE_DEFAULT,
   ];
 
@@ -264,6 +276,7 @@ export const AuthService = {
             LARISSA_DEFAULT,
             JULIANA_DEFAULT,
             MARIA_EDUARDA_DEFAULT,
+            EVELIN_DEFAULT,
             HENRIKE_DEFAULT,
           ];
           const missingInDb = essentialList.filter(
